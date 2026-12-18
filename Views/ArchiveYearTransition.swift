@@ -121,10 +121,13 @@ struct ArchiveYearTransition: UIViewRepresentable {
         heading.frame = motion.sourceHeading
         root.addSubview(heading)
 
-        let animator = UIViewPropertyAnimator(duration: reduceMotion ? 0.15 : 0.45,
-            timingParameters: UICubicTimingParameters(
-                controlPoint1: CGPoint(x: 0.2, y: 0.75),
-                controlPoint2: CGPoint(x: 0.3, y: 1)))
+        let animator: UIViewPropertyAnimator
+        if reduceMotion {
+            animator = UIViewPropertyAnimator(duration: 0.15, curve: .linear)
+        } else {
+            animator = UIViewPropertyAnimator(duration: motion.returning ? 0.36 : 0.44,
+                timingParameters: UISpringTimingParameters(dampingRatio: 0.90))
+        }
         if reduceMotion {
             root.alpha = 0
             rack.frame = ArchiveYearMotion.cardClip(heading: motion.destinationHeading, size: motion.size)
@@ -146,12 +149,27 @@ struct ArchiveYearTransition: UIViewRepresentable {
                 rack.bounds = clip
                 heading.frame = motion.destinationHeading
                 line.frame = motion.destinationSeparator
-                for (tile, card, new) in pairs {
-                    // The card bitmap and its 204pt bounds never resize during the flight.
-                    card.center = CGPoint(x: tile.destination.frame.midX, y: tile.destination.frame.midY)
-                    card.layer.transform = tile.destination.transform
-                    card.alpha = tile.destination.opacity
-                    new.alpha = 1
+                if motion.returning {
+                    for (tile, card, new) in pairs {
+                        card.center = CGPoint(x: tile.destination.frame.midX, y: tile.destination.frame.midY)
+                        card.layer.transform = tile.destination.transform
+                        card.alpha = tile.destination.opacity
+                        new.alpha = 1
+                    }
+                } else {
+                    UIView.animateKeyframes(withDuration: 0.44, delay: 0, options: [.calculationModeCubic]) {
+                        for (idx, item) in pairs.enumerated() {
+                            let (tile, card, new) = item
+                            let start = min(0.18, Double(idx) * 0.035)
+                            UIView.addKeyframe(withRelativeStartTime: start, relativeDuration: max(0.5, 1.0 - start)) {
+                                // The card bitmap and its 204pt bounds never resize during the flight.
+                                card.center = CGPoint(x: tile.destination.frame.midX, y: tile.destination.frame.midY)
+                                card.layer.transform = tile.destination.transform
+                                card.alpha = tile.destination.opacity
+                                new.alpha = 1
+                            }
+                        }
+                    }
                 }
             }
         }

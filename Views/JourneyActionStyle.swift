@@ -2,17 +2,27 @@ import SwiftUI
 
 struct JourneyActionStyle: ButtonStyle {
     var compact = false
+    var primary = false
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .labelStyle(JourneyActionLabelStyle(compact: compact))
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color(uiColor: .label))
-            .padding(.horizontal, compact ? 10 : 18).padding(.vertical, 12)
-            .frame(minHeight: 48)
-            .background(Color(uiColor: configuration.isPressed ? .tertiarySystemFill : .systemBackground), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.15), lineWidth: 0.5))
-            .shadow(color: .black.opacity(configuration.isPressed ? 0.02 : 0.05), radius: 5, y: 3)
+            .foregroundStyle(primary ? Color(uiColor: .systemBackground) : Color(uiColor: .label))
+            .padding(.horizontal, compact ? 14 : 18).padding(.vertical, 12)
+            .frame(minHeight: 46)
+            .background(
+                primary
+                    ? Color(uiColor: .label).opacity(configuration.isPressed ? 0.8 : 1)
+                    : Color(uiColor: configuration.isPressed ? .tertiarySystemFill : .systemBackground),
+                in: Capsule()
+            )
+            .overlay {
+                if !primary {
+                    Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.24), lineWidth: 0.75)
+                }
+            }
+            .shadow(color: .black.opacity(configuration.isPressed ? 0.02 : (primary ? 0.12 : 0.05)), radius: primary ? 8 : 5, y: 3)
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.4)
     }

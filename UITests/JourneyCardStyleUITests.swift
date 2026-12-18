@@ -1,6 +1,32 @@
 import XCTest
 
 final class JourneyCardStyleUITests: XCTestCase {
+    @MainActor func testIPadPortraitAndLandscapeArchiveLayout() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad archive layout verification")
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--archive-preview", "--archive-ai-preview", "--three-archive-preview", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        let settings = app.buttons["archive-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["archive-create"].exists)
+        XCTAssertTrue(app.textFields["archive-chat-input"].exists)
+        attach(app, "iPad Portrait Home")
+        let portraitTrip = app.buttons["archive-trip-demo-trip"].firstMatch
+        XCTAssertTrue(portraitTrip.waitForExistence(timeout: 5))
+        portraitTrip.tap()
+        XCTAssertTrue(app.buttons["archive-detail-close"].waitForExistence(timeout: 5))
+        app.buttons["archive-detail-close"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertTrue(app.buttons["archive-create"].isHittable)
+        XCTAssertTrue(app.buttons["journey-day-day-1"].waitForExistence(timeout: 5))
+        attach(app, "iPad Landscape Home")
+    }
+
     @MainActor func testIPadLandscapeDetailScreenshot() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -415,18 +441,15 @@ final class JourneyCardStyleUITests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = ["--demo", "--archive-preview", "--archive-ai-preview", variant, "-AppleLanguages", "(zh-Hans)"]
             app.launch()
+            let settings = app.buttons["archive-settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
+            XCTAssertGreaterThan(settings.frame.midX, app.frame.width * 0.7)
             let history = app.buttons["archive-chat-history"]
             XCTAssertTrue(history.waitForExistence(timeout: 5))
             for _ in 0..<4 where !history.isHittable { app.swipeUp() }
             XCTAssertTrue(history.isHittable)
             XCTAssertTrue(app.textFields["archive-chat-input"].isHittable)
-            let settings = app.buttons["archive-settings"]
-            for _ in 0..<4 where !settings.isHittable { app.swipeUp() }
-            XCTAssertTrue(settings.isHittable)
-            XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
-            app.swipeUp()
-            XCTAssertGreaterThan(settings.frame.midY, app.frame.height * 0.85,
-                "设置应停在底部，不应因尾部空白继续向上滚动")
             attach(app, "Home AI " + variant)
             if variant == "--one-archive-preview" {
                 let input = app.textFields["archive-chat-input"]
@@ -466,7 +489,8 @@ final class JourneyCardStyleUITests: XCTestCase {
         app.launch()
         let card = app.buttons["archive-trip-demo-trip"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(app.buttons["archive-settings"].frame.midY, app.frame.height * 0.8)
+        XCTAssertLessThan(app.buttons["archive-settings"].frame.midY, app.frame.height * 0.25)
+        XCTAssertGreaterThan(app.buttons["archive-settings"].frame.midX, app.frame.width * 0.7)
         XCTAssertEqual(card.staticTexts["archive-number-demo-trip"].label, "No. 001")
         attach(app, "Archive card automatic number")
         card.tap()

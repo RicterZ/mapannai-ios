@@ -86,6 +86,230 @@ struct JourneyGuideView: View {
     }
 }
 
+/// Non-interactive whole-trip preview map card placed beneath the trip title card; tapping opens JourneyGuideView.
+struct JourneyGuideMapCard: View {
+    @ObservedObject var store: AppStore
+    let trip: Trip
+    let markers: [Marker]
+    var height: CGFloat = 204
+    let onOpen: () -> Void
+    @State private var routes: [DisplayRoute] = []
+
+    private var signature: String {
+        let dayPart = trip.days.map { "\($0.id):\($0.markerIds.joined(separator: ","))|\($0.chains.map { $0.joined(separator: "-") }.joined(separator: ";"))" }.joined(separator: "/")
+        return "\(trip.id)#\(dayPart)#\((trip.markerIds ?? []).joined(separator: ","))"
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            ZStack {
+                JourneyGuidePreviewMap(trip: trip, markers: markers, routes: routes)
+                    .allowsHitTesting(false)
+                VStack {
+                    HStack(alignment: .center) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "map.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("全程导览")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5) }
+
+                        Spacer(minLength: 8)
+
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 28, height: 28)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay { Circle().strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5) }
+                    }
+                    .padding(12)
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(Color(uiColor: .secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+            .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("全程导览")
+        .accessibilityHint("轻点查看可交互的全程路线地图")
+        .accessibilityIdentifier("journey-guide")
+        .task(id: signature) {
+            do {
+                let result = try await store.guideRoutes(trip: trip, markers: markers)
+                guard !Task.isCancelled else { return }
+                routes = result
+            } catch {}
+        }
+    }
+}
+
+private struct JourneyGuidePreviewMap: UIViewRepresentable {
+    let trip: Trip
+    let markers: [Marker]
+    let routes: [DisplayRoute]
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.isScrollEnabled = false
+        map.isZoomEnabled = false
+        map.isRotateEnabled = false
+        map.isPitchEnabled = false
+        map.isUserInteractionEnabled = false
+        map.showsCompass = false
+        map.showsScale = false
+        map.pointOfInterestFilter = .excludingAll
+        context.coordinator.apply(trip: trip, markers: markers, routes: routes, to: map)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        context.coordinator.apply(trip: trip, markers: markers, routes: routes, to: map)
+    }
+
+    static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) {
+        map.delegate = nil
+    }
+
+    final class PreviewLine: MKPolyline { var color = UIColor.systemBlue }
+    final class PreviewPin: NSObject, MKAnnotation {
+        let coordinate: CLLocationCoordinate2D
+        let color: UIColor
+        init(coordinate: CLLocationCoordinate2D, color: UIColor) {
+            self.coordinate = coordinate; self.color = color
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, MKMapViewDelegate {
+        private var lastSignature = ""
+
+        func apply(trip: Trip, markers: [Marker], routes: [DisplayRoute], to map: MKMapView) {
+            let days = trip.days.sorted { ($0.date, $0.id) < ($1.date, $0.id) }
+            let routeSig = routes.map { "\($0.id):\($0.points.count)" }.joined(separator: ",")
+            let placeSig = trip.referencedMarkerIDs.sorted().joined(separator: ",")
+            let sig = "\(trip.id)|\(placeSig)|\(routeSig)|\(Int(map.bounds.width))x\(Int(map.bounds.height))"
+            guard sig != lastSignature else { return }
+            lastSignature = sig
+
+            map.removeOverlays(map.overlays)
+            map.removeAnnotations(map.annotations)
+
+            let lookup = Dictionary(markers.filter(\.coordinates.isValid).map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            var pinColors: [String: UIColor] = [:]
+            for (index, day) in days.enumerated() {
+                let color = RouteLineAppearance.color(day.colorIndex ?? index)
+                for id in day.markerIds + day.chains.flatMap({ $0 }) where pinColors[id] == nil {
+                    pinColors[id] = color
+                }
+            }
+            let referencedIDs = trip.referencedMarkerIDs
+            let places = referencedIDs.compactMap { lookup[$0] }
+
+            var fit = MKMapRect.null
+            var annotations: [PreviewPin] = []
+            for place in places {
+                let gcj = Coordinates.gcj(place.coordinates)
+                let coord = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+                annotations.append(PreviewPin(coordinate: coord, color: pinColors[place.id] ?? UIColor.label))
+                let pt = MKMapPoint(coord)
+                fit = fit.union(MKMapRect(x: pt.x, y: pt.y, width: 1, height: 1))
+            }
+            map.addAnnotations(annotations)
+
+            if !routes.isEmpty {
+                for route in routes {
+                    var points = route.points.filter(\.isValid).map { point -> CLLocationCoordinate2D in
+                        let gcj = Coordinates.gcj(point)
+                        return CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+                    }
+                    guard points.count > 1 else { continue }
+                    let line = PreviewLine(coordinates: &points, count: points.count)
+                    line.color = RouteLineAppearance.color(route.colorIndex)
+                    map.addOverlay(line)
+                    fit = fit.union(line.boundingMapRect)
+                }
+            } else {
+                // Immediate fallback polylines before async planned routes resolve.
+                for (index, day) in days.enumerated() {
+                    let color = RouteLineAppearance.color(day.colorIndex ?? index)
+                    for chain in day.chains {
+                        var points = chain.compactMap { lookup[$0]?.coordinates }.map { point -> CLLocationCoordinate2D in
+                            let gcj = Coordinates.gcj(point)
+                            return CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+                        }
+                        guard points.count > 1 else { continue }
+                        let line = PreviewLine(coordinates: &points, count: points.count)
+                        line.color = color
+                        map.addOverlay(line)
+                        fit = fit.union(line.boundingMapRect)
+                    }
+                }
+            }
+
+            if !fit.isNull {
+                if places.count == 1 && routes.isEmpty, let only = places.first {
+                    let gcj = Coordinates.gcj(only.coordinates)
+                    let center = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+                    map.setRegion(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016)), animated: false)
+                } else {
+                    let padding = UIEdgeInsets(top: 26, left: 26, bottom: 44, right: 26)
+                    let fitted = map.mapRectThatFits(fit, edgePadding: padding)
+                    map.setVisibleMapRect(fitted, animated: false)
+                }
+            } else if let destination = trip.destinations?.first(where: { $0.isValid }) ?? (trip.destination?.isValid == true ? trip.destination : nil) {
+                let gcj = Coordinates.gcj(Coordinate(latitude: destination.latitude, longitude: destination.longitude))
+                let center = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+                map.setRegion(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.18, longitudeDelta: 0.18)), animated: false)
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            guard let line = overlay as? PreviewLine else { return MKOverlayRenderer(overlay: overlay) }
+            let renderer = MKPolylineRenderer(polyline: line)
+            renderer.strokeColor = line.color.withAlphaComponent(0.9)
+            renderer.lineWidth = 3.0
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            return renderer
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard let pin = annotation as? PreviewPin else { return nil }
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "guide-preview-dot")
+                ?? MKAnnotationView(annotation: pin, reuseIdentifier: "guide-preview-dot")
+            view.annotation = pin
+            view.isEnabled = false
+            view.canShowCallout = false
+            view.frame = CGRect(x: 0, y: 0, width: 12, height: 12)
+            view.backgroundColor = pin.color
+            view.layer.cornerRadius = 6
+            view.layer.borderColor = UIColor.white.cgColor
+            view.layer.borderWidth = 2
+            view.layer.shadowColor = UIColor.black.cgColor
+            view.layer.shadowOpacity = 0.22
+            view.layer.shadowRadius = 3
+            view.layer.shadowOffset = CGSize(width: 0, height: 1)
+            return view
+        }
+    }
+}
+
 private struct JourneyGuideMap: UIViewRepresentable {
     let trip: Trip
     let markers: [Marker]

@@ -154,9 +154,9 @@ final class JourneyEditorRedesignTests: XCTestCase {
         let settings = app.buttons["archive-settings"]
         let create = app.buttons["archive-create"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(settings.frame.minY, heading.frame.maxY + 44)
-        XCTAssertEqual(settings.frame.midX, app.frame.midX, accuracy: 3)
-        capture("Archive settings quietly below the card stack")
+        XCTAssertLessThan(abs(settings.frame.midY - heading.frame.midY), 28)
+        XCTAssertGreaterThan(settings.frame.midX, app.frame.width * 0.7)
+        capture("Archive header settings and floating create")
         XCTAssertGreaterThan(create.frame.minY, app.frame.height * 0.75)
         settings.tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))

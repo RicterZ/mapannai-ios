@@ -65,13 +65,20 @@ struct JourneyDaysContents: View {
             }
             Group {
             Section {
+                JourneyGuideMapCard(store: store, trip: trip, markers: store.markers) {
+                    showingGuide = true
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            }
+            Section {
                 JourneyActionGroup(compact: true) {
-                    Button { showingGuide = true } label: { Label("全程导览", systemImage: "map") }
-                        .accessibilityIdentifier("journey-guide")
+                    Button { store.beginDayEditor(trip: trip) } label: { Label("添加一天", systemImage: "plus") }
+                        .buttonStyle(JourneyActionStyle(compact: true, primary: true))
+                        .disabled(store.saving).accessibilityIdentifier("journey-add-day")
                     Button { editing = true } label: { Label("编辑旅途", systemImage: "pencil") }
                         .accessibilityIdentifier("journey-edit-trip")
-                    Button { store.beginDayEditor(trip: trip) } label: { Label("添加一天", systemImage: "plus") }
-                        .disabled(store.saving).accessibilityIdentifier("journey-add-day")
                 }.listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
 
@@ -152,10 +159,11 @@ struct JourneyDaysContents: View {
                 }
             }
             .animation(reduceMotion ? .linear(duration: 0.15) :
-                (archiveContentVisible ? .easeInOut(duration: 0.30) :
-                    .timingCurve(0.16, 0.86, 0.28, 1, duration: 0.30)), value: archiveContentVisible)
+                (archiveContentVisible ? .easeOut(duration: 0.28) :
+                    .timingCurve(0.16, 0.86, 0.28, 1, duration: 0.24)), value: archiveContentVisible)
         }
             .onPreferenceChange(ArchiveHeaderFrame.self) { if !$0.isEmpty { onArchiveHeaderFrame($0) } }
+            .scrollIndicators(.hidden)
             .scrollContentBackground(.hidden)
             .background(archiveColorIndex == nil ? Color(uiColor: .systemBackground) : Color.clear)
             .listSectionSpacing(8)
@@ -213,6 +221,9 @@ struct JourneyDaysContents: View {
                                         value: proxy.frame(in: .global))
                                 })
                         }
+                        JourneyGuideMapCard(store: store, trip: trip, markers: store.markers, height: 204) {
+                            showingGuide = true
+                        }
                         ViewThatFits(in: .horizontal) {
                             landscapeActions
                             VStack(alignment: .leading, spacing: 10) { landscapeActionButtons }
@@ -232,6 +243,7 @@ struct JourneyDaysContents: View {
                     .padding(.top, landscapeHeaderHeight)
                 }
                 .contentMargins(.top, 0, for: .scrollContent)
+                .scrollIndicators(.hidden)
                 .frame(width: 362, alignment: .top)
                     ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
                         VStack(alignment: .leading, spacing: 0) {
@@ -277,8 +289,6 @@ struct JourneyDaysContents: View {
     }
 
     @ViewBuilder private var landscapeActionButtons: some View {
-        Button { showingGuide = true } label: { Label("全程导览", systemImage: "map") }
-            .accessibilityIdentifier("journey-guide")
         Button { editing = true } label: { Label("编辑旅途", systemImage: "pencil") }
             .accessibilityIdentifier("journey-edit-trip")
         Button { store.beginDayEditor(trip: trip) } label: { Label("添加一天", systemImage: "plus") }
@@ -387,7 +397,10 @@ struct JourneyArchiveView: View {
     @State private var yearMotion: ArchiveYearMotion?
     @State private var yearViewportSize = CGSize.zero
     @State private var yearScreenTop: CGFloat = 0
-    @State private var wideArchive = false
+    @State private var ipadArchiveActive = false
+    @State private var ipadFocusedTripID: String?
+    @State private var ipadStageTripID: String?
+    @State private var detailEdgeDragProgress: CGFloat = 0
     @State private var recallScrollX: CGFloat = 0
     @State private var horizontalPoseStore = ArchiveHorizontalPoseStore()
 
@@ -423,8 +436,8 @@ struct JourneyArchiveView: View {
         GeometryReader { geometry in
             ZStack(alignment: .topLeading) {
                 Group {
-                    if usesLandscapeArchive(geometry.size) {
-                        landscapeArchive(size: geometry.size)
+                    if usesIPadArchive(geometry.size) {
+                        ipadArchive(size: geometry.size)
                     } else {
                         archive(height: slotViewportHeight ?? geometry.size.height)
                     }
@@ -476,12 +489,34 @@ struct JourneyArchiveView: View {
                             .scrollContentBackground(.hidden)
                             .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad && geometry.size.width > geometry.size.height ? .infinity : 640).frame(maxWidth: .infinity)
                             .allowsHitTesting(detailVisible && !closing)
+                            .scaleEffect(1 - detailEdgeDragProgress * 0.04, anchor: .center)
+                            .offset(x: detailEdgeDragProgress * 44)
+                            .opacity(1 - detailEdgeDragProgress * 0.18)
+                            .overlay {
+                                if cardInList && !closing {
+                                    ArchiveEdgeSwipeBack(
+                                        onProgress: { progress in
+                                            detailEdgeDragProgress = progress
+                                        },
+                                        onCancel: {
+                                            withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.05)) {
+                                                detailEdgeDragProgress = 0
+                                            }
+                                        },
+                                        onCommit: {
+                                            var transaction = Transaction(); transaction.disablesAnimations = true
+                                            withTransaction(transaction) { detailEdgeDragProgress = 0 }
+                                            close()
+                                        }
+                                    )
+                                }
+                            }
                             .zIndex(Double(openingIndex))
                             .task(id: trip.id) { await beginTransition(trip) }
                         if transitionStarted {
                             ArchiveCardTransition(heading: transferHeading, separatorFrame: transferSeparatorFrame, cards: transferCards, dividers: transferDividers, selectedID: trip.id,
                                 destination: destinationFrame, height: slotViewportHeight ?? geometry.size.height, width: geometry.size.width,
-                                expanded: detailVisible, handedOff: cardInList, reduceMotion: reduceMotion) {
+                                expanded: detailVisible, handedOff: cardInList, reduceMotion: reduceMotion, gridMode: ipadArchiveActive) {
                                     if detailVisible && !closing {
                                         cardInList = true
                                     } else if closing {
@@ -508,20 +543,20 @@ struct JourneyArchiveView: View {
                 Rectangle().ignoresSafeArea(.container)
             }
         }
-        .onGeometryChange(for: Bool.self) { usesLandscapeArchive($0.size) } action: { wideArchive = $0 }
-        .overlay(alignment: wideArchive ? .topTrailing : .bottomTrailing) {
+        .onGeometryChange(for: Bool.self) { usesIPadArchive($0.size) } action: { ipadArchiveActive = $0 }
+        .overlay(alignment: .bottomTrailing) {
             let createVisible = (openedID == nil || closing) &&
                 (expandedYear == nil || yearMotion?.returning == true)
-            if !trips.isEmpty {
+            if !trips.isEmpty && !ipadArchiveActive {
                 Button { creating = true } label: {
-                    Image(systemName: "plus").font(.system(size: 23, weight: .regular))
-                        .frame(width: 52, height: 52)
-                        .background(.regularMaterial, in: Circle())
-                        .overlay { Circle().strokeBorder(Color(uiColor: .separator).opacity(0.15), lineWidth: 0.5) }
-                        .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
+                    Image(systemName: "plus").font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: 54, height: 54)
+                        .background(Color(uiColor: .label), in: Circle())
+                        .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
                         .contentShape(Circle())
                 }.buttonStyle(.plain).accessibilityLabel("创建旅行").accessibilityIdentifier("archive-create")
-                    .padding(.trailing, 24).padding(.bottom, wideArchive ? 0 : 16).padding(.top, wideArchive ? -26 : 0)
+                    .padding(.trailing, 24).padding(.bottom, 16)
                     .offset(x: createVisible || reduceMotion ? 0 : 100)
                     .opacity(createVisible ? 1 : 0)
                     .allowsHitTesting(createVisible && yearMotion == nil && !closing)
@@ -618,163 +653,546 @@ struct JourneyArchiveView: View {
         .journeyError(store: store, enabled: !mapVisible && store.dayEditorDraft == nil)
     }
 
-    private func usesLandscapeArchive(_ size: CGSize) -> Bool {
-        UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height && !typeSize.isAccessibilitySize
+    private func usesIPadArchive(_ size: CGSize) -> Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && !typeSize.isAccessibilitySize && size.width >= 680
     }
 
-    private func landscapeArchive(size: CGSize) -> some View {
+    private func ipadRecallYearGroups(from recalls: [(offset: Int, element: Trip)]) -> [(year: Int, items: [(offset: Int, element: Trip)])] {
+        var groups: [(year: Int, items: [(offset: Int, element: Trip)])] = []
+        for entry in recalls {
+            let year = Int(entry.element.startDate.prefix(4)) ?? 0
+            if let last = groups.indices.last, groups[last].year == year {
+                groups[last].items.append(entry)
+            } else {
+                groups.append((year: year, items: [entry]))
+            }
+        }
+        return groups
+    }
+
+    private var ipadFocusedTrip: (index: Int, trip: Trip)? {
+        let entries = Array(trips.enumerated())
+        let targetID = ipadStageTripID ?? ipadFocusedTripID
+        if let id = targetID, let found = entries.first(where: { $0.element.id == id }) {
+            return (found.offset, found.element)
+        }
+        return entries.first.map { ($0.offset, $0.element) }
+    }
+
+    private func ipadArchive(size: CGSize) -> some View {
+        let isLandscape = size.width > size.height && size.width >= 960
         let today = Date.now.dayString
         let topIDs = Set(JourneyArchiveOrdering.topTrips(store.trips, today: today).map(\.id))
         let entries = Array(trips.enumerated())
         let tops = entries.filter { topIDs.contains($0.element.id) }
         let recalls = entries.filter { !topIDs.contains($0.element.id) }
-        let cardHeight = min(300, max(204, size.height * 0.30))
-        let cardWidth = cardHeight * 362 / 204
-        let topWidth = tops.isEmpty ? 0 : cardWidth + 40
-        let recallWidth = max(cardWidth, size.width - 48 - topWidth)
-        let step: CGFloat = 160
-        let motion = !reduceMotion
-        let reserve = motion ? ArchiveStorage.packingReserve(viewportHeight: recallWidth) : 0
-        return VStack(alignment: .leading, spacing: 0) {
-            ArchiveHeading()
-                .padding(.trailing, 72)
-                .background(GeometryReader { proxy in
-                    Color.clear.preference(key: ArchiveHeadingFrame.self,
-                        value: proxy.frame(in: .named("journey-archive")))
-                })
-                .opacity(openedID == nil || !transitionStarted ? 1 : 0)
-                .padding(.bottom, 28)
-            HStack(alignment: .bottom, spacing: 0) {
-                if !tops.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if tops.count > 1 {
-                            Text("当前 · \(tops.count) 个旅途")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 16) {
-                                ForEach(tops, id: \.element.id) { index, trip in
-                                    landscapeCard(trip, index: index, size: size, width: cardWidth, height: cardHeight,
-                                        transform: false, viewport: recallWidth)
-                                }
-                            }
-                            .scrollTargetLayout()
-                            .padding(.vertical, 20)
-                        }
-                        .scrollTargetBehavior(.viewAligned)
-                        .scrollIndicators(.hidden)
-                        .scrollDisabled(tops.count < 2)
-                        .opacity(openedID == nil || !transitionStarted ? 1 : 0)
-                        .frame(width: cardWidth, height: cardHeight + 40)
-                    }
-                    Divider()
-                        .frame(height: cardHeight)
-                        .frame(width: 40)
-                        .padding(.bottom, 20)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    if !recalls.isEmpty {
-                        Text("回忆 · \(recalls.count) 次旅途")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .opacity(detailVisible ? 0 : 1)
-                    }
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 0) {
-                            ForEach(recalls, id: \.element.id) { index, trip in
-                                if let group = yearGroups[index] {
-                                    JourneyArchiveYearCard(year: group.year, count: group.count)
-                                        .frame(width: cardWidth, height: cardHeight)
-                                        .modifier(HorizontalArchiveTransform(viewportWidth: recallWidth, enabled: motion, poseID: "year-\(index)"))
-                                        .frame(width: step, alignment: .leading)
-                                        .zIndex(Double(index) - 0.5)
-                                }
-                                landscapeCard(trip, index: index, size: size, width: cardWidth, height: cardHeight,
-                                    transform: motion, viewport: recallWidth)
-                                    .frame(width: index == trips.count - 1 ? cardWidth : step, alignment: .leading)
-                                    .zIndex(Double(index))
-                            }
-                            if trips.isEmpty {
-                                Button { creating = true } label: {
-                                    Label("创建旅途", systemImage: "plus")
-                                }.buttonStyle(JourneyActionStyle())
-                            }
-                        }
-                        .padding(.leading, reserve)
-                        .padding(.trailing, max(24, recallWidth / 2 - cardWidth / 2 + reserve))
-                        .padding(.vertical, 20)
-                        .onGeometryChange(for: CGFloat.self) { min(40, max(0, -$0.frame(in: .named("horizontal-archive")).minX)) } action: { recallScrollX = $0 }
-                    }
-                    .scrollIndicators(.hidden)
-                    .coordinateSpace(name: "horizontal-archive")
-                    .frame(height: cardHeight + 40)
-                    .opacity(openedID == nil || !transitionStarted ? 1 : 0)
-                    .mask {
-                        HStack(spacing: 0) {
-                            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                                .frame(width: recallScrollX / 2)
-                            Color.black
-                        }
-                    }
-                }
-                .padding(.trailing, -24)
+        let recallYears = ipadRecallYearGroups(from: recalls)
+        return Group {
+            if isLandscape {
+                ipadLandscapeWalletStage(size: size, tops: tops, recalls: recalls, topIDs: topIDs)
+            } else {
+                ipadPortraitWalletDecks(size: size, today: today, tops: tops, recallYears: recallYears)
             }
-            Divider().padding(.vertical, 28)
-            HStack(alignment: .top, spacing: 40) {
-                ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
-                    .frame(width: tops.isEmpty ? 420 : cardWidth)
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("收藏地点").font(.headline)
-                        .accessibilityIdentifier("archive-saved-places-heading")
-                    if independent.isEmpty {
-                        Text("在地图上长按即可收藏地点").font(.subheadline).foregroundStyle(.secondary)
-                    } else {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 12) {
-                                ForEach(independent) { marker in
-                                    Button { store.selectedMarker = marker; independentDetail = marker } label: {
-                                        ArchiveSavedPlaceCard(marker: marker, trips: store.trips)
-                                    }.buttonStyle(.plain)
-                                }
-                            }
-                        }.scrollIndicators(.hidden)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .opacity(detailVisible ? 0 : 1)
-            .animation(reduceMotion ? .linear(duration: 0.15) :
-                .timingCurve(0.16, 0.86, 0.28, 1, duration: detailVisible ? 0.60 : 0.30), value: detailVisible)
-            Spacer(minLength: 16)
-            Button(action: onOpenSettings) {
-                Label("设置", systemImage: "gearshape").foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
-            }.buttonStyle(.plain).accessibilityIdentifier("archive-settings")
-                .opacity(detailVisible ? 0 : 1)
         }
-        .padding(.horizontal, 24).padding(.top, -24).padding(.bottom, 8)
     }
 
-    private func landscapeCard(_ trip: Trip, index: Int, size: CGSize, width: CGFloat, height: CGFloat,
-                               transform: Bool, viewport: CGFloat) -> some View {
-        Button { open(trip, index: index, viewportHeight: size.height) } label: {
+    private func ipadLandscapeWalletStage(size: CGSize,
+                                          tops: [(offset: Int, element: Trip)],
+                                          recalls: [(offset: Int, element: Trip)],
+                                          topIDs: Set<String>) -> some View {
+        let focused = ipadFocusedTrip
+        let activeRailID = ipadFocusedTripID ?? focused?.trip.id
+        let railWidth = min(400, max(352, size.width * 0.35))
+        return HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("我的旅途")
+                                .font(.system(size: 28, weight: .bold))
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("archive-page-title")
+                            Text("旅の目的地は、まだ見ぬ地平線の向こうに")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        if !trips.isEmpty {
+                            Button { creating = true } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(Color(uiColor: .systemBackground))
+                                    .frame(width: 36, height: 36)
+                                    .background(Color(uiColor: .label), in: Circle())
+                                    .frame(width: 44, height: 44).contentShape(Circle())
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel("创建旅行")
+                                .accessibilityIdentifier("archive-create")
+                        }
+                        Button(action: onOpenSettings) {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 17, weight: .regular))
+                                .foregroundStyle(Color(uiColor: .label))
+                                .frame(width: 36, height: 36)
+                                .background(Color(uiColor: .systemBackground), in: Circle())
+                                .overlay { Circle().strokeBorder(Color(uiColor: .separator).opacity(0.16), lineWidth: 0.75) }
+                                .frame(width: 44, height: 44).contentShape(Circle())
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel("设置")
+                            .accessibilityIdentifier("archive-settings")
+                    }
+
+                    if trips.isEmpty {
+                        ipadEmptyState
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(tops.enumerated()), id: \.element.element.id) { idx, item in
+                                let isSelected = item.element.id == activeRailID
+                                walletRailCard(item.element, index: item.offset, selected: isSelected)
+                                    .padding(.bottom, idx < tops.count - 1 ? 14 : 0)
+                                    .zIndex(isSelected ? 50 : Double(item.offset))
+                            }
+                            if !tops.isEmpty && !recalls.isEmpty {
+                                Capsule().fill(Color(uiColor: .tertiaryLabel))
+                                    .frame(width: 38, height: 2)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 20)
+                                    .accessibilityHidden(true)
+                            }
+                            ForEach(Array(recalls.enumerated()), id: \.element.element.id) { pos, item in
+                                let isSelected = item.element.id == activeRailID
+                                let isLast = pos == recalls.count - 1
+                                if let group = yearGroups[item.offset] {
+                                    JourneyArchiveYearCard(year: group.year, count: group.count)
+                                        .frame(height: 204)
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 26)
+                                                .fill(Color(uiColor: .systemGroupedBackground).opacity(0.18))
+                                                .allowsHitTesting(false)
+                                        }
+                                        .scaleEffect(0.985)
+                                        .shadow(color: .black.opacity(0.05), radius: 6, y: -2)
+                                        .frame(height: 76, alignment: .top)
+                                        .zIndex(Double(item.offset) - 0.5)
+                                }
+                                walletRailCard(item.element, index: item.offset, selected: isSelected)
+                                    .frame(height: isLast ? 204 : 84, alignment: .top)
+                                    .zIndex(Double(item.offset))
+                            }
+                        }
+                    }
+
+                    ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
+                        .id("archive-chat-entry")
+                        .padding(.top, 8)
+                    ipadSavedPlacesRail
+                }
+                .background(ArchiveKeyboardDismissal())
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 32)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await store.refresh(force: true) }
+            .accessibilityIdentifier("archive-trip-list")
+            .frame(width: railWidth)
+            .background(Color(uiColor: .systemGroupedBackground))
+
+            Divider()
+
+            ZStack(alignment: .topTrailing) {
+                if let focused {
+                    JourneyDaysContents(store: store, trip: focused.trip, onSelectDay: { onSelect(focused.trip, $0) },
+                        landscapeLayout: false, archiveColorIndex: focused.index, archiveNumber: number(for: focused.trip),
+                        archiveHeaderVisible: true, archiveContentVisible: true,
+                        archivePhoto: coverPhoto(focused.trip))
+                        .id(focused.trip.id)
+                        .listStyle(.insetGrouped)
+                        .contentMargins(.top, 16, for: .scrollContent)
+                        .scrollContentBackground(.hidden)
+                        .frame(maxWidth: 700).frame(maxWidth: .infinity)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("ipad-wallet-stage")
+                    Button { sharing = focused.trip } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 18, weight: .regular))
+                            .foregroundStyle(Color(uiColor: .label))
+                            .frame(width: 40, height: 40)
+                            .background(.regularMaterial, in: Circle())
+                            .overlay { Circle().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.75) }
+                            .frame(width: 44, height: 44).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 16).padding(.trailing, 20)
+                    .accessibilityLabel("分享旅途")
+                    .accessibilityIdentifier("journey-share-image")
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "map")
+                            .font(.system(size: 36, weight: .light))
+                            .foregroundStyle(.tertiary)
+                        Text("开启你的第一段旅途")
+                            .font(.title3.weight(.semibold))
+                        Text("在左侧创建旅途，或直接聊聊下一程。")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: focused?.trip.id)
+        }
+    }
+
+    private func walletRailCard(_ trip: Trip, index: Int, selected: Bool) -> some View {
+        Button {
+            guard ipadFocusedTripID != trip.id else { return }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.05)) {
+                ipadFocusedTripID = trip.id
+            }
+            // Let the GPU focus lift start cleanly before swapping the heavy detail List + Map.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(40))
+                guard ipadFocusedTripID == trip.id else { return }
+                ipadStageTripID = trip.id
+            }
+        } label: {
             JourneyArchiveCard(trip: trip, colorIndex: index, number: number(for: trip), photo: coverPhoto(trip))
-                .frame(width: width, height: height)
+                .frame(height: 204)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 26)
+                        .fill(Color(uiColor: .systemGroupedBackground).opacity(selected ? 0 : 0.30))
+                        .allowsHitTesting(false)
+                }
+                .scaleEffect(selected ? 1.018 : 0.985)
+                .offset(y: selected ? -5 : 0)
+                .shadow(color: .black.opacity(selected ? 0.14 : 0.06), radius: selected ? 16 : 6, y: selected ? 6 : -2)
+                .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.05), value: selected)
         }
         .buttonStyle(ArchiveCardButtonStyle())
+        .contentShape(RoundedRectangle(cornerRadius: 26))
         .contextMenu {
             Button("编辑旅途", systemImage: "pencil") { editing = trip }
             DestructiveMenuButton(title: "删除旅途", systemImage: "trash") { deleting = trip }
         }
-        .modifier(HorizontalArchiveTransform(viewportWidth: viewport, enabled: transform, poseID: trip.id))
         .accessibilityIdentifier("archive-trip-\(trip.id)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction(named: "编辑旅途") { editing = trip }
+        .accessibilityAction(named: "删除旅途") { deleting = trip }
+    }
+
+    private func ipadPortraitWalletDecks(size: CGSize,
+                                         today: String,
+                                         tops: [(offset: Int, element: Trip)],
+                                         recallYears: [(year: Int, items: [(offset: Int, element: Trip)])]) -> some View {
+        let leftYears = recallYears.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+        let rightYears = recallYears.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                ArchiveHeading(onOpenSettings: onOpenSettings, onCreateTrip: trips.isEmpty ? nil : { creating = true })
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ArchiveHeadingFrame.self,
+                            value: proxy.frame(in: .named("journey-archive")))
+                    })
+                    .opacity(openedID == nil || !transitionStarted ? 1 : 0)
+
+                if trips.isEmpty {
+                    ipadEmptyState
+                    ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
+                        .id("archive-chat-entry")
+                        .opacity(detailVisible ? 0 : 1)
+                        .allowsHitTesting(openedID == nil)
+                } else {
+                    HStack(alignment: .top, spacing: 20) {
+                        // Left Wallet column: primary pass + even-indexed Year Wallet Stacks
+                        VStack(alignment: .leading, spacing: 22) {
+                            ForEach(Array(tops.enumerated()), id: \.element.element.id) { idx, item in
+                                if tops.count == 1 || idx % 2 == 0 {
+                                    ipadCard(item.element, index: item.offset, size: size, height: 204)
+                                        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+                                }
+                            }
+                            ForEach(leftYears, id: \.year) { group in
+                                ipadYearWalletStack(year: group.year, items: group.items, size: size)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                        // Right Wallet column: secondary top passes + AI companion + odd-indexed Year Wallet Stacks
+                        VStack(alignment: .leading, spacing: 22) {
+                            if tops.count > 1 {
+                                ForEach(Array(tops.enumerated()), id: \.element.element.id) { idx, item in
+                                    if idx % 2 == 1 {
+                                        ipadCard(item.element, index: item.offset, size: size, height: 204)
+                                            .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+                                    }
+                                }
+                            }
+                            ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
+                                .id("archive-chat-entry")
+                                .opacity(detailVisible ? 0 : 1)
+                                .allowsHitTesting(openedID == nil)
+                            ForEach(rightYears, id: \.year) { group in
+                                ipadYearWalletStack(year: group.year, items: group.items, size: size)
+                            }
+                            if !independent.isEmpty && rightYears.isEmpty {
+                                ipadSavedPlacesRail
+                                    .opacity(detailVisible ? 0 : 1)
+                                    .allowsHitTesting(openedID == nil)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+
+                    if !independent.isEmpty && !rightYears.isEmpty {
+                        ipadSavedPlacesHorizontal
+                    }
+                }
+            }
+            .background(ArchiveKeyboardDismissal())
+            .padding(.horizontal, 28)
+            .padding(.top, 16)
+            .padding(.bottom, 36)
+            .frame(maxWidth: 920, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .modifier(ArchiveDetailScrollEdges())
+        .scrollDismissesKeyboard(.interactively)
+        .scrollDisabled(openedID != nil || expandedYear != nil || yearMotion != nil)
+        .refreshable { await store.refresh(force: true) }
+        .accessibilityIdentifier("archive-trip-list")
+    }
+
+    private func ipadYearWalletStack(year: Int, items: [(offset: Int, element: Trip)], size: CGSize) -> some View {
+        VStack(spacing: 0) {
+            if year > 0, let firstOffset = items.first?.offset {
+                JourneyArchiveYearCard(year: year, count: items.count)
+                    .frame(height: 204)
+                    .shadow(color: .black.opacity(0.06), radius: 8, y: -2)
+                    .frame(height: 76, alignment: .top)
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ArchiveDividerFrames.self,
+                            value: [firstOffset: proxy.frame(in: .named("journey-archive"))])
+                    })
+                    .opacity(openedID == nil || !transitionStarted ? 1 : 0)
+                    .zIndex(0)
+            }
+            ForEach(Array(items.enumerated()), id: \.element.element.id) { pos, item in
+                let isLast = pos == items.count - 1
+                ipadCard(item.element, index: item.offset, size: size, height: 204)
+                    .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
+                    .frame(height: isLast ? 204 : 78, alignment: .top)
+                    .zIndex(Double(pos + 1))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private func ipadTripsColumn(tops: [(offset: Int, element: Trip)],
+                                 recallYears: [(year: Int, items: [(offset: Int, element: Trip)])],
+                                 size: CGSize, heroHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 28) {
+            if trips.isEmpty {
+                ipadEmptyState
+            } else {
+                if !tops.isEmpty {
+                    let today = Date.now.dayString
+                    let topTitle = tops.contains(where: { JourneyArchiveOrdering.isOngoing($0.element, today: today) }) ? "正在进行"
+                        : tops.contains(where: { $0.element.startDate > today }) ? "即将出发" : "最近旅途"
+                    VStack(alignment: .leading, spacing: 14) {
+                        ipadSectionHeader(title: topTitle, count: tops.count > 1 ? tops.count : nil)
+                        if tops.count == 1, let first = tops.first {
+                            ipadCard(first.element, index: first.offset, size: size, height: heroHeight)
+                        } else {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                                ForEach(tops, id: \.element.id) { index, trip in
+                                    ipadCard(trip, index: index, size: size, height: 204)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !recallYears.isEmpty {
+                    ipadMemoriesSection(recallYears: recallYears, size: size)
+                }
+            }
+        }
+    }
+
+    private func ipadMemoriesSection(recallYears: [(year: Int, items: [(offset: Int, element: Trip)])], size: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            ForEach(recallYears, id: \.year) { group in
+                VStack(alignment: .leading, spacing: 14) {
+                    ipadSectionHeader(title: group.year > 0 ? String(group.year) : "旅途回忆", count: group.items.count, unit: "次旅途")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                        ForEach(group.items, id: \.element.id) { index, trip in
+                            ipadCard(trip, index: index, size: size, height: 204)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func ipadSectionHeader(title: String, count: Int?, unit: String = "") -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.title3.weight(.bold)).monospacedDigit()
+                .foregroundStyle(.primary)
+            if let count {
+                Text(unit.isEmpty ? "\(count)" : "\(count) \(unit)")
+                    .font(.caption.weight(.medium)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9).padding(.vertical, 3)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            }
+            Spacer(minLength: 0)
+        }
+        .opacity(detailVisible ? 0 : 1)
+    }
+
+    private func ipadCard(_ trip: Trip, index: Int, size: CGSize, height: CGFloat) -> some View {
+        Button { open(trip, index: index, viewportHeight: size.height) } label: {
+            JourneyArchiveCard(trip: trip, colorIndex: index, number: number(for: trip), photo: coverPhoto(trip))
+                .frame(height: height)
+        }
+        .buttonStyle(ArchiveCardButtonStyle())
+        .contentShape(RoundedRectangle(cornerRadius: 26))
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: ArchiveCardFrames.self,
+                value: [trip.id: proxy.frame(in: .named("journey-archive"))])
+        })
+        .opacity(openedID == nil || !transitionStarted ? 1 : 0)
+        .contextMenu {
+            Button("编辑旅途", systemImage: "pencil") { editing = trip }
+            DestructiveMenuButton(title: "删除旅途", systemImage: "trash") { deleting = trip }
+        }
+        .accessibilityIdentifier("archive-trip-\(trip.id)")
+        .accessibilityAction(named: "编辑旅途") { editing = trip }
+        .accessibilityAction(named: "删除旅途") { deleting = trip }
+    }
+
+    private var ipadEmptyState: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            ZStack(alignment: .top) {
+                ForEach(0..<3) { index in
+                    JourneyArchiveCard(trip: Trip(id: "empty-archive-\(index)", name: "第一程",
+                        startDate: "", endDate: "", days: []), colorIndex: index, isPlaceholder: true)
+                        .frame(height: 204)
+                        .padding(.horizontal, CGFloat(2 - index) * 8)
+                        .compositingGroup()
+                        .shadow(color: .black.opacity(index == 2 ? 0.09 : 0.06),
+                                radius: index == 2 ? 12 : 8, y: 5)
+                        .offset(y: CGFloat(2 - index) * 18)
+                        .accessibilityHidden(index != 2)
+                        .accessibilityIdentifier("empty-archive-card-\(index)")
+                }
+            }.frame(height: 240).allowsHitTesting(false)
+            Button { creating = true } label: {
+                Label("创建旅途", systemImage: "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: 280, minHeight: 48)
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .background(Color(uiColor: .label), in: Capsule())
+            }.buttonStyle(.plain)
+                .accessibilityIdentifier("empty-archive-create")
+        }
+    }
+
+    private var ipadSavedPlacesRail: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("收藏地点").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("archive-saved-places-heading")
+                if !independent.isEmpty {
+                    Text("\(independent.count)")
+                        .font(.caption.weight(.medium)).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                }
+                Spacer(minLength: 0)
+            }
+            if independent.isEmpty {
+                Text("在地图上长按即可收藏地点")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 20))
+                    .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color(uiColor: .separator).opacity(0.12), lineWidth: 0.75) }
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(independent.enumerated()), id: \.element.id) { idx, marker in
+                        Button { store.selectedMarker = marker; independentDetail = marker } label: {
+                            HStack(spacing: 12) {
+                                DayPlaceArtwork(marker: marker, fallbackBackground: Color(uiColor: .secondarySystemBackground), trips: store.trips)
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        PlaceIconView(emoji: marker.icon.emoji, size: 16)
+                                        Text(marker.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                                    }
+                                    if let address = marker.content.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
+                                        Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityIdentifier("independent-marker-\(marker.id)")
+                        if idx < independent.count - 1 {
+                            Divider().padding(.leading, 74)
+                        }
+                    }
+                }
+                .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 20))
+                .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color(uiColor: .separator).opacity(0.12), lineWidth: 0.75) }
+                .shadow(color: .black.opacity(0.04), radius: 8, y: 3)
+                .accessibilityIdentifier("archive-saved-places")
+            }
+        }
+    }
+
+    private var ipadSavedPlacesHorizontal: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("收藏地点").font(.title3.weight(.bold))
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("archive-saved-places-heading")
+                Text("\(independent.count)")
+                    .font(.caption.weight(.medium)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                Spacer(minLength: 0)
+            }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(independent) { marker in
+                        Button { store.selectedMarker = marker; independentDetail = marker } label: {
+                            ArchiveSavedPlaceCard(marker: marker, trips: store.trips)
+                        }.buttonStyle(.plain).accessibilityIdentifier("independent-marker-\(marker.id)")
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("archive-saved-places")
+        }
+        .opacity(detailVisible ? 0 : 1)
+        .allowsHitTesting(openedID == nil)
     }
 
     private func archive(height: CGFloat) -> some View {
         ScrollViewReader { scroll in
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                ArchiveHeading()
+                ArchiveHeading(onOpenSettings: onOpenSettings)
                     .background(GeometryReader { proxy in
                         Color.clear.preference(key: ArchiveHeadingFrame.self,
                             value: proxy.frame(in: .named("journey-archive")))
@@ -886,8 +1304,16 @@ struct JourneyArchiveView: View {
                 }
                 if !independent.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("收藏地点").font(.system(size: savedPlacesHeadingSize, weight: .semibold))
-                            .accessibilityAddTraits(.isHeader).accessibilityIdentifier("archive-saved-places-heading")
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("收藏地点").font(.system(size: savedPlacesHeadingSize, weight: .semibold))
+                                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("archive-saved-places-heading")
+                            Text("\(independent.count)")
+                                .font(.caption.weight(.medium)).monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                            Spacer(minLength: 0)
+                        }
                         ScrollView(.horizontal) {
                             HStack(alignment: .top, spacing: 12) {
                                 ForEach(independent) { marker in
@@ -896,10 +1322,11 @@ struct JourneyArchiveView: View {
                                     }.buttonStyle(.plain).accessibilityIdentifier("independent-marker-\(marker.id)")
                                 }
                             }
+                            .padding(.vertical, 4)
                         }.scrollIndicators(.hidden)
                             .accessibilityIdentifier("archive-saved-places")
                     }
-                    .padding(.top, trips.isEmpty ? 4 : 24)
+                    .padding(.top, trips.isEmpty ? 4 : 20)
                     .opacity(detailVisible ? 0 : 1)
                     .allowsHitTesting(openedID == nil)
                 }
@@ -909,32 +1336,13 @@ struct JourneyArchiveView: View {
                         Color.clear.preference(key: ArchiveChatFrame.self,
                             value: proxy.frame(in: .named("journey-archive")))
                     })
-                    .overlay(alignment: .top) {
-                        if !trips.isEmpty && independent.isEmpty {
-                            Rectangle().fill(Color(uiColor: .separator).opacity(0.18))
-                                .frame(height: 0.5).offset(y: -16)
-                                .allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                    .padding(.top, !independent.isEmpty ? 4 : trips.isEmpty ? 4 : trips.count == 1 ? 24 : 20)
+                    .padding(.top, !independent.isEmpty ? 4 : trips.isEmpty ? 4 : 16)
                     .opacity(detailVisible ? 0 : 1)
                     .allowsHitTesting(openedID == nil)
-                Spacer(minLength: 0)
-                VStack(spacing: 24) {
-                    Color.clear.frame(height: trips.isEmpty ? 24 : 40).accessibilityHidden(true)
-                    Button(action: onOpenSettings) {
-                        Label("设置", systemImage: "gearshape")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier("archive-settings")
-                }.opacity(reduceMotion && detailVisible ? 0 : 1)
-                    .offset(y: detailVisible && !reduceMotion ? (height + 204) : 0)
-                    .animation(reduceMotion ? .linear(duration: 0.15) :
-                        .timingCurve(0.16, 0.86, 0.28, 1, duration: detailVisible ? 0.60 : 0.30), value: detailVisible)
+                Color.clear.frame(height: trips.isEmpty ? 20 : 80).accessibilityHidden(true)
             }.background(ArchiveKeyboardDismissal())
                 .frame(minHeight: max(0, height - 44), alignment: .top)
-                .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 24).frame(maxWidth: 640).frame(maxWidth: .infinity)
+                .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 24).frame(maxWidth: 640).frame(maxWidth: .infinity)
         }.modifier(ArchiveDetailScrollEdges())
             .scrollDismissesKeyboard(.interactively)
             .scrollDisabled(openedID != nil || expandedYear != nil || yearMotion != nil)
@@ -1087,7 +1495,7 @@ struct JourneyArchiveView: View {
                 width: slot.width, height: 204) : nil
             tile(id: "year-\(group.year)", image: image, targetImage: targetImage, home: home, flat: flat, order: Double(index) + 0.5)
         }
-        guard let heading = archiveImage(ArchiveHeading(), width: archiveHeadingFrame.width, height: archiveHeadingFrame.height) else { return nil }
+        guard let heading = archiveImage(ArchiveHeading(showsSettings: true), width: archiveHeadingFrame.width, height: archiveHeadingFrame.height) else { return nil }
         let homeHeading = ArchiveYearMotion.visibleHeading(archiveHeadingFrame, screenTop: yearScreenTop)
         let flatHeading = ArchiveYearMotion.visibleHeading(yearLayout.heading, screenTop: yearScreenTop)
         return ArchiveYearMotion(size: yearViewportSize, tiles: tiles, heading: heading,
@@ -1099,9 +1507,7 @@ struct JourneyArchiveView: View {
     }
 
     private func open(_ trip: Trip, index: Int, viewportHeight: CGFloat) {
-        let horizontalPoses = horizontalPoseStore.poses
-        let horizontal = wideArchive && expandedYear == nil
-        let activeFrames = expandedYear == nil ? (horizontal ? horizontalPoses.mapValues(\.frame) : cardFrames) : yearLayout.cards
+        let activeFrames = expandedYear == nil ? cardFrames : yearLayout.cards
         let headingFrame = expandedYear == nil ? archiveHeadingFrame : yearLayout.heading
         guard openedID == nil else {
             return
@@ -1115,33 +1521,29 @@ struct JourneyArchiveView: View {
         independentDetail = nil
         store.selectedMarker = nil
         // Browsing the archive is local; selecting a day prepares the map in HomeView.
-        transferSeparatorFrame = expandedYear == nil ? separatorFrame : .zero
+        transferSeparatorFrame = expandedYear == nil && !ipadArchiveActive ? separatorFrame : .zero
         openingFrame = frame
         slotViewportHeight = viewportHeight
         let topIDs = Set(JourneyArchiveOrdering.topTrips(store.trips, today: Date.now.dayString).map(\.id))
         transferCards = trips.enumerated().compactMap { position, value in
             guard expandedYear == nil || Int(value.startDate.prefix(4)) == expandedYear else { return nil }
             return activeFrames[value.id].map { ArchiveTransferCard(trip: value, index: position, number: number(for: value), frame: $0,
-                photo: coverPhoto(value), isTop: expandedYear != nil || topIDs.contains(value.id),
-                horizontalPose: horizontal ? horizontalPoses[value.id] : nil) }
+                photo: coverPhoto(value), isTop: ipadArchiveActive || expandedYear != nil || topIDs.contains(value.id)) }
         }
         if let expandedYear, !yearLayout.year.isEmpty {
             let frame = yearLayout.year
             transferDividers = [ArchiveTransferDivider(index: 0, frame: frame, year: expandedYear,
                 count: transferCards.count, isFlat: true)]
         } else {
-            let frames = horizontal ? Dictionary(uniqueKeysWithValues: yearGroups.keys.compactMap { index in
-                horizontalPoses["year-\(index)"].map { (index, $0.frame) }
-            }) : dividerFrames
-            transferDividers = frames.compactMap { position, frame in
+            transferDividers = dividerFrames.compactMap { position, frame in
                 yearGroups[position].map { group in
                     ArchiveTransferDivider(index: position, frame: frame, year: group.year, count: group.count,
-                        horizontalPose: horizontal ? horizontalPoses["year-\(position)"] : nil)
+                        isFlat: ipadArchiveActive)
                 }
             }
         }
         assert(!headingFrame.isEmpty, "Archive heading geometry must be ready before opening a card")
-        let renderer = ImageRenderer(content: ArchiveHeading()
+        let renderer = ImageRenderer(content: ArchiveHeading(showsSettings: expandedYear == nil, showsCreate: expandedYear == nil && ipadArchiveActive && !trips.isEmpty)
             .frame(width: headingFrame.width)
             .environment(\.colorScheme, colorScheme)
             .environment(\.dynamicTypeSize, typeSize))
@@ -1196,10 +1598,15 @@ private struct JourneyArchiveYearCard: View {
     private var tint: Color { Color(hue: Double(seed % 360) / 360, saturation: 0.44, brightness: colorScheme == .dark ? 0.88 : 0.40) }
     private var paper: Color { Color(hue: Double(seed % 360) / 360, saturation: colorScheme == .dark ? 0.38 : 0.22, brightness: colorScheme == .dark ? 0.30 : 0.92) }
     var body: some View {
-        HStack(spacing: 16) {
-            Text(String(year)).font(.system(size: 27, weight: .medium, design: .rounded)).monospacedDigit()
+        HStack(spacing: 12) {
+            Text(String(year)).font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
             Spacer(minLength: 0)
-            Text("\(count)次旅途").font(.footnote)
+            HStack(spacing: 4) {
+                Text("\(count) 次旅途").font(.caption.weight(.medium))
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(tint.opacity(0.10), in: Capsule())
         }
         .foregroundStyle(tint)
         .frame(height: 38).padding(22)
@@ -1234,6 +1641,10 @@ private struct JourneyArchiveYearCard: View {
                     }.accessibilityHidden(true)
                 }.clipShape(RoundedRectangle(cornerRadius: 26))
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: 26)
+                .strokeBorder(tint.opacity(0.18), lineWidth: 0.75)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("archive-year-\(year)")
     }
@@ -1242,53 +1653,124 @@ private struct JourneyArchiveYearCard: View {
 private struct ArchiveSavedPlaceCard: View {
     let marker: Marker
     var trips: [Trip] = []
-    @ScaledMetric(relativeTo: .body) private var width = 220
+    @ScaledMetric(relativeTo: .body) private var width = 188
     private var artworkBackground: Color {
         let palette: [Color] = [.blue, .green, .orange, .pink, .teal, .yellow]
         let seed = marker.id.utf8.reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }
-        return palette[Int(seed % UInt64(palette.count))].opacity(0.16)
+        return palette[Int(seed % UInt64(palette.count))].opacity(0.14)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 132)
+            Color.clear.frame(height: 116)
                 .overlay {
                     GeometryReader { geometry in
                         DayPlaceArtwork(marker: marker, fallbackBackground: artworkBackground, trips: trips)
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .clipped()
                     }
-                }.allowsHitTesting(false).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .top, spacing: 8) {
-                    PlaceIconView(emoji: marker.icon.emoji, size: 22)
-                    Text(marker.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .overlay(alignment: .topLeading) {
+                    PlaceIconView(emoji: marker.icon.emoji, size: 20)
+                        .frame(width: 32, height: 32)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .padding(10)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(marker.title)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 if let address = marker.content.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
                     Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                 }
-            }.padding(14).frame(maxWidth: .infinity, alignment: .topLeading)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: min(width, 320))
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 20))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .contentShape(RoundedRectangle(cornerRadius: 20))
+        .frame(width: min(width, 280))
+        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(Color(uiColor: .separator).opacity(0.12), lineWidth: 0.75)
+        }
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+        .contentShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .combine)
     }
 }
 
 private struct ArchiveHeading: View {
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 40
+    var showsSettings = false
+    var showsCreate = false
+    var onOpenSettings: (() -> Void)? = nil
+    var onCreateTrip: (() -> Void)? = nil
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 34
+    private var displaysSettings: Bool { showsSettings || onOpenSettings != nil }
+    private var displaysCreate: Bool { showsCreate || onCreateTrip != nil }
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center) {
-                Text("我的旅途").font(.system(size: titleSize, weight: .bold)).accessibilityAddTraits(.isHeader)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("我的旅途").font(.system(size: titleSize, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("archive-page-title")
-
+                Text("旅の目的地は、まだ見ぬ地平線の向こうに")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            Text("旅の目的地は、まだ見ぬ地平線の向こうに")
-                .font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                if displaysCreate {
+                    if let onCreateTrip {
+                        Button(action: onCreateTrip) {
+                            createPill
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("创建旅行")
+                        .accessibilityIdentifier("archive-create")
+                    } else {
+                        createPill.accessibilityHidden(true)
+                    }
+                }
+                if displaysSettings {
+                    if let onOpenSettings {
+                        Button(action: onOpenSettings) {
+                            settingsIcon
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("设置")
+                        .accessibilityIdentifier("archive-settings")
+                    } else {
+                        settingsIcon.accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var createPill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
+            Text("新建旅途").font(.subheadline.weight(.semibold))
+        }
+        .foregroundStyle(Color(uiColor: .systemBackground))
+        .padding(.horizontal, 16)
+        .frame(height: 40)
+        .background(Color(uiColor: .label), in: Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        .frame(minHeight: 44)
+        .contentShape(Capsule())
+    }
+
+    private var settingsIcon: some View {
+        Image(systemName: "gearshape")
+            .font(.system(size: 18, weight: .regular))
+            .foregroundStyle(Color(uiColor: .label))
+            .frame(width: 40, height: 40)
+            .background(Color(uiColor: .systemBackground), in: Circle())
+            .overlay {
+                Circle().strokeBorder(Color(uiColor: .separator).opacity(0.16), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
     }
 }
 
@@ -1485,40 +1967,59 @@ private struct JourneyArchiveCard: View {
     var number: Int? = nil
     var photo: UIImage? = nil
     var isPlaceholder = false
+    @Environment(\.colorScheme) private var colorScheme
+    private static func formattedRange(start: String, end: String) -> String {
+        let s = start.replacingOccurrences(of: "-", with: ".")
+        let e = end.replacingOccurrences(of: "-", with: ".")
+        if s.isEmpty { return "" }
+        if e.isEmpty || s == e { return s }
+        if s.prefix(4) == e.prefix(4) {
+            return "\(s) – \(e.dropFirst(5))"
+        }
+        return "\(s) – \(e)"
+    }
     var body: some View {
         let today = Date.now.dayString
         let ongoing = !isPlaceholder && JourneyArchiveOrdering.isOngoing(trip, today: today)
         let status = trip.startDate > today ? "即将出发" : trip.endDate < today ? "旅行回忆" : "旅行中"
-        let statusTint = Theme.color(colorIndex).opacity(0.35)
+        let accent = Theme.color(colorIndex)
+        let liveGreen = Color(red: 0.22, green: 0.68, blue: 0.44)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                PlaceIconView(emoji: trip.emoji ?? "✈️", size: 26).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 5) {
+                PlaceIconView(emoji: trip.emoji ?? "✈️", size: 22)
+                    .frame(width: 38, height: 38)
+                    .background(Color(uiColor: .secondarySystemBackground).opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 4) {
                     Text(trip.name).font(.title3.weight(.semibold)).lineLimit(2)
-                    Text(isPlaceholder ? "从一个想去的地方开始。" : "\(trip.startDate) — \(trip.endDate)")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if !isPlaceholder {
-                        Text("\(trip.days.count) 天 · \(trip.referencedMarkerIDs.count) 个地点")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(isPlaceholder ? "从一个想去的地方开始。" : Self.formattedRange(start: trip.startDate, end: trip.endDate))
+                        .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
             Spacer(minLength: 8)
-            HStack(alignment: .bottom) {
-                Text(isPlaceholder ? "旅途档案" : ongoing ? "旅途中" : status)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background {
-                        Capsule().fill(Color(uiColor: .secondaryLabel).opacity(0.04))
-                            .overlay { Capsule().fill(statusTint.opacity(0.14)) }
+            HStack(alignment: .center, spacing: 8) {
+                HStack(spacing: 5) {
+                    if ongoing {
+                        Circle().fill(liveGreen).frame(width: 6, height: 6)
                     }
-                    .accessibilityIdentifier(ongoing ? "archive-ongoing-\(trip.id)" : "archive-status-\(trip.id)")
-                Spacer()
-                    Text(String(format: "No. %03d", isPlaceholder ? 1 : (number ?? colorIndex + 1)))
-                        .font(.caption2.monospaced()).tracking(1).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("archive-number-\(trip.id)")
+                    Text(isPlaceholder ? "旅途档案" : ongoing ? "旅途中" : status)
+                        .font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(ongoing ? liveGreen : .secondary)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background {
+                    Capsule().fill(ongoing ? liveGreen.opacity(0.12) : Color(uiColor: .secondaryLabel).opacity(0.06))
+                        .overlay { if !ongoing { Capsule().fill(accent.opacity(0.08)) } }
+                }
+                .accessibilityIdentifier(ongoing ? "archive-ongoing-\(trip.id)" : "archive-status-\(trip.id)")
+                if !isPlaceholder {
+                    Text("\(trip.days.count) 天 · \(trip.referencedMarkerIDs.count) 处")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Text(String(format: "No. %03d", isPlaceholder ? 1 : (number ?? colorIndex + 1)))
+                    .font(.caption2.monospaced()).tracking(1.2).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("archive-number-\(trip.id)")
             }
         }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -1526,23 +2027,32 @@ private struct JourneyArchiveCard: View {
                 let base = Color(uiColor: .systemBackground)
                 ZStack {
                     base
-                    LinearGradient(colors: [Theme.color(colorIndex).opacity(0.16), Theme.color(colorIndex).opacity(0.04)],
+                    LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.18 : 0.12), accent.opacity(0.02)],
                         startPoint: .topLeading, endPoint: .bottomTrailing)
                     if let photo {
                         Image(uiImage: photo).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
-                            .saturation(0.64)
+                            .saturation(0.82)
                         LinearGradient(stops: [.init(color: base, location: 0),
-                            .init(color: base.opacity(0.96), location: 0.32),
-                            .init(color: base.opacity(0.72), location: 0.58),
-                            .init(color: base.opacity(0.18), location: 1)],
+                            .init(color: base.opacity(0.95), location: 0.34),
+                            .init(color: base.opacity(0.65), location: 0.58),
+                            .init(color: base.opacity(0.10), location: 1)],
                             startPoint: .leading, endPoint: .trailing)
-                        LinearGradient(colors: [.clear, base.opacity(0.92)], startPoint: .center, endPoint: .bottom)
+                        LinearGradient(colors: [.clear, base.opacity(0.88)], startPoint: .center, endPoint: .bottom)
                     }
                 }.clipShape(RoundedRectangle(cornerRadius: 26))
             }
         }
-        .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Color(uiColor: .separator).opacity(0.12)) }
+        .overlay {
+            RoundedRectangle(cornerRadius: 26)
+                .strokeBorder(
+                    LinearGradient(colors: [
+                        Color.white.opacity(colorScheme == .dark ? 0.14 : 0.70),
+                        Color(uiColor: .separator).opacity(0.18)
+                    ], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 0.75
+                )
+        }
         .accessibilityElement(children: .combine)
     }
 }
@@ -1588,6 +2098,7 @@ private struct ArchiveCardTransition: UIViewRepresentable {
     let expanded: Bool
     let handedOff: Bool
     let reduceMotion: Bool
+    var gridMode = false
     let onCompletion: () -> Void
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
@@ -1603,14 +2114,30 @@ private struct ArchiveCardTransition: UIViewRepresentable {
         // The shared SwiftUI mask owns clipping, including the bottom safe-area strip.
         for card in cards where card.trip.id == selectedID ||
             (card.frame.minY < height + 204 && card.frame.minY + 408 > 0) {
+            let cardHeight = (gridMode || card.horizontalPose != nil) ? card.frame.height : 204
             let renderer = ImageRenderer(content: JourneyArchiveCard(trip: card.trip, colorIndex: card.index, number: card.number, photo: card.photo)
-                .frame(width: card.frame.width, height: card.horizontalPose == nil ? 204 : card.frame.height)
+                .frame(width: card.frame.width, height: cardHeight)
                 .environment(\.colorScheme, colorScheme)
                 .environment(\.dynamicTypeSize, typeSize))
             renderer.scale = displayScale
             guard let image = renderer.uiImage else { continue }
-            let view = UIImageView(image: image)
-            view.frame = CGRect(x: card.frame.minX, y: card.frame.minY, width: card.frame.width, height: card.horizontalPose == nil ? 204 : card.frame.height)
+            let view: UIView
+            if card.id == selectedID {
+                let host = UIView(frame: CGRect(x: card.frame.minX, y: card.frame.minY, width: card.frame.width, height: cardHeight))
+                host.backgroundColor = .clear
+                host.clipsToBounds = true
+                host.layer.cornerRadius = 26
+                host.layer.cornerCurve = .continuous
+                let sourceView = UIImageView(image: image)
+                sourceView.frame = CGRect(origin: .zero, size: CGSize(width: card.frame.width, height: cardHeight))
+                host.addSubview(sourceView)
+                context.coordinator.selectedSourceView = sourceView
+                view = host
+            } else {
+                let imageView = UIImageView(image: image)
+                imageView.frame = CGRect(x: card.frame.minX, y: card.frame.minY, width: card.frame.width, height: cardHeight)
+                view = imageView
+            }
             let plane = UIView(frame: CGRect(x: 0, y: 0, width: card.frame.maxX, height: height))
             plane.layer.zPosition = CGFloat(card.index) + 1
             container.addSubview(plane)
@@ -1671,7 +2198,7 @@ private struct ArchiveCardTransition: UIViewRepresentable {
         let currentBounds = currentLayer?.bounds ?? selected.bounds
         let currentPosition = currentLayer?.position ?? selected.layer.position
         let currentTransform = currentLayer?.transform ?? selected.layer.transform
-        let snapshots = Array(coordinator.views.values) + Array(coordinator.dividerViews.values) + [coordinator.headingView, coordinator.separatorView].compactMap { $0 }
+        let snapshots = Array(coordinator.views.values) + Array(coordinator.dividerViews.values) + [coordinator.headingView, coordinator.separatorView, coordinator.selectedSourceView].compactMap { $0 }
         let planes = Array(coordinator.planes.values) + Array(coordinator.dividerPlanes.values) + [coordinator.headingView, coordinator.separatorView].compactMap { $0 }
         let planeTransforms = planes.map { $0.layer.presentation()?.transform ?? $0.layer.transform }
         let currentAlphas = snapshots.map { CGFloat($0.layer.presentation()?.opacity ?? $0.layer.opacity) }
@@ -1694,6 +2221,22 @@ private struct ArchiveCardTransition: UIViewRepresentable {
         }
         coordinator.expanded = expanded
         guard let card = cards.first(where: { $0.id == selectedID }) else { return }
+        if expanded,
+           coordinator.selectedDestinationView == nil,
+           let sourceView = coordinator.selectedSourceView,
+           (abs(destination.width - coordinator.slotBounds.width) > 1 || abs(destination.height - coordinator.slotBounds.height) > 1) {
+            let renderer = ImageRenderer(content: JourneyArchiveCard(trip: card.trip, colorIndex: card.index, number: card.number, photo: card.photo)
+                .frame(width: destination.width, height: destination.height)
+                .environment(\.colorScheme, colorScheme)
+                .environment(\.dynamicTypeSize, typeSize))
+            renderer.scale = displayScale
+            if let destImage = renderer.uiImage {
+                let destView = UIImageView(image: destImage)
+                destView.frame = CGRect(origin: .zero, size: destination.size)
+                selected.insertSubview(destView, belowSubview: sourceView)
+                coordinator.selectedDestinationView = destView
+            }
+        }
         let source = CGRect(x: coordinator.slotPosition.x - coordinator.slotBounds.width / 2,
             y: coordinator.slotPosition.y - coordinator.slotBounds.height / 2,
             width: coordinator.slotBounds.width, height: coordinator.slotBounds.height)
@@ -1707,21 +2250,29 @@ private struct ArchiveCardTransition: UIViewRepresentable {
         let animator: UIViewPropertyAnimator
         if reduceMotion {
             animator = UIViewPropertyAnimator(duration: 0.15, curve: .linear)
+        } else if expanded {
+            animator = UIViewPropertyAnimator(duration: 0.45,
+                timingParameters: UISpringTimingParameters(dampingRatio: 0.90))
         } else {
-            // Both directions depart quickly and settle gently.
-            animator = UIViewPropertyAnimator(duration: expanded ? 0.60 : 0.30,
+            animator = UIViewPropertyAnimator(duration: 0.30,
                 timingParameters: UICubicTimingParameters(
-                    controlPoint1: CGPoint(x: 0.16, y: 0.86),
+                    controlPoint1: CGPoint(x: 0.18, y: 0.88),
                     controlPoint2: CGPoint(x: 0.28, y: 1)))
         }
         animator.addAnimations {
             if reduceMotion {
                 selected.alpha = expanded ? 1 : 0
+                if coordinator.selectedDestinationView != nil {
+                    coordinator.selectedSourceView?.alpha = expanded ? 0 : 1
+                }
             } else {
                 let target = expanded ? destination : source
                 selected.bounds = CGRect(origin: .zero, size: target.size)
                 selected.center = CGPoint(x: target.midX, y: target.midY)
                 selected.layer.transform = expanded ? CATransform3DIdentity : sourceTransform
+                if coordinator.selectedDestinationView != nil {
+                    coordinator.selectedSourceView?.alpha = expanded ? 0 : 1
+                }
             }
         }
         let horizontal = card.horizontalPose != nil
@@ -1733,22 +2284,36 @@ private struct ArchiveCardTransition: UIViewRepresentable {
             return CGAffineTransform(translationX: 0, y: before ? upperExit : max(0, height - lowerTop) + 252)
         }
         let moveRack: () -> Void = {
+            if gridMode {
+                coordinator.headingView?.alpha = expanded ? 0 : 1
+                for other in cards where other.id != selectedID {
+                    coordinator.views[other.id]?.alpha = expanded ? 0 : 1
+                    coordinator.views[other.id]?.transform = expanded && !reduceMotion
+                        ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
+                }
+                for divider in dividers {
+                    coordinator.dividerViews[divider.index]?.alpha = expanded ? 0 : 1
+                    coordinator.dividerViews[divider.index]?.transform = expanded && !reduceMotion
+                        ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
+                }
+                return
+            }
             if let separator = coordinator.separatorView {
-                if reduceMotion { separator.alpha = expanded ? 0 : 1 }
+                separator.alpha = expanded ? 0 : 1
                 separator.transform = CGAffineTransform(translationX: 0,
                     y: expanded && !reduceMotion ? (separatorFrame.midY < card.frame.midY ? upperExit : max(0, height - lowerTop) + 252) : 0)
             }
             if heading != nil {
-                if reduceMotion { coordinator.headingView?.alpha = expanded ? 0 : 1 }
+                coordinator.headingView?.alpha = expanded ? 0 : 1
                 coordinator.headingView?.transform = CGAffineTransform(translationX: 0,
                     y: expanded && !reduceMotion ? upperExit : 0)
             }
             for other in cards where other.id != selectedID {
-                if reduceMotion { coordinator.views[other.id]?.alpha = expanded ? 0 : 1 }
+                coordinator.views[other.id]?.alpha = expanded ? (reduceMotion ? 0 : 0.15) : 1
                 coordinator.planes[other.id]?.transform = rackTranslation(before: other.index < card.index)
             }
             for divider in dividers {
-                if reduceMotion { coordinator.dividerViews[divider.index]?.alpha = expanded ? 0 : 1 }
+                coordinator.dividerViews[divider.index]?.alpha = expanded ? (reduceMotion ? 0 : 0.15) : 1
                 coordinator.dividerPlanes[divider.index]?.transform = rackTranslation(before: divider.index <= card.index)
             }
         }
@@ -1768,8 +2333,10 @@ private struct ArchiveCardTransition: UIViewRepresentable {
         var separatorView: UIView?
         var planes: [String: UIView] = [:]
         var dividerPlanes: [Int: UIView] = [:]
-        var views: [String: UIImageView] = [:]
+        var views: [String: UIView] = [:]
         var dividerViews: [Int: UIImageView] = [:]
+        var selectedSourceView: UIImageView?
+        var selectedDestinationView: UIImageView?
         var slotBounds = CGRect.zero
         var slotPosition = CGPoint.zero
         var slotTransform = CATransform3DIdentity
@@ -2053,5 +2620,57 @@ private struct HorizontalArchiveTransform: ViewModifier {
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("horizontal-archive")).midX } action: { midX = $0 }
             })
+    }
+}
+
+private struct ArchiveEdgeSwipeBack: UIViewRepresentable {
+    let onProgress: (CGFloat) -> Void
+    let onCancel: () -> Void
+    let onCommit: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onProgress: onProgress, onCancel: onCancel, onCommit: onCommit) }
+
+    func makeUIView(context: Context) -> EdgePassThroughView {
+        let view = EdgePassThroughView()
+        view.backgroundColor = .clear
+        let pan = UIScreenEdgePanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handle(_:)))
+        pan.edges = .left
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ uiView: EdgePassThroughView, context: Context) {
+        context.coordinator.onProgress = onProgress
+        context.coordinator.onCancel = onCancel
+        context.coordinator.onCommit = onCommit
+    }
+
+    final class EdgePassThroughView: UIView {
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            point.x <= 28 && bounds.contains(point)
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var onProgress: (CGFloat) -> Void
+        var onCancel: () -> Void
+        var onCommit: () -> Void
+        init(onProgress: @escaping (CGFloat) -> Void, onCancel: @escaping () -> Void, onCommit: @escaping () -> Void) {
+            self.onProgress = onProgress; self.onCancel = onCancel; self.onCommit = onCommit
+        }
+        @objc func handle(_ recognizer: UIScreenEdgePanGestureRecognizer) {
+            let translation = max(0, recognizer.translation(in: recognizer.view).x)
+            let progress = min(1, translation / 260)
+            switch recognizer.state {
+            case .began, .changed:
+                onProgress(progress)
+            case .ended:
+                let velocity = recognizer.velocity(in: recognizer.view).x
+                if progress > 0.28 || velocity > 550 { onCommit() }
+                else { onCancel() }
+            default:
+                onCancel()
+            }
+        }
     }
 }

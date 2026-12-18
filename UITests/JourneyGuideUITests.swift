@@ -18,10 +18,10 @@ final class JourneyGuideUITests: XCTestCase {
         XCTAssertTrue(edit.exists); XCTAssertTrue(addDay.exists)
         let firstDay = app.buttons["journey-day-day-1"].firstMatch
         XCTAssertTrue(firstDay.exists)
-        XCTAssertLessThanOrEqual(guide.frame.maxY, firstDay.frame.minY)
-        XCTAssertEqual(guide.frame.midY, edit.frame.midY, accuracy: 2)
-        XCTAssertEqual(guide.frame.midY, addDay.frame.midY, accuracy: 2)
-        let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; attachment.name = "导览独立按钮行"; add(attachment)
+        XCTAssertLessThanOrEqual(guide.frame.maxY, edit.frame.minY)
+        XCTAssertLessThanOrEqual(edit.frame.maxY, firstDay.frame.minY)
+        XCTAssertEqual(edit.frame.midY, addDay.frame.midY, accuracy: 2)
+        let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; attachment.name = "导览地图容器与操作行"; add(attachment)
         try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/mapannai-guide-entry-verified.png"))
     }
     @MainActor func testGuideMarkerOpensTripDetailsAndReturnsToMap() {

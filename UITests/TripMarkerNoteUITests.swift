@@ -10,9 +10,13 @@ final class TripMarkerNoteUITests: XCTestCase {
         return app
     }
     @MainActor private func select(_ id: String, in app: XCUIApplication) {
-        app.buttons["marker-edit-scope"].tap()
         let option = app.buttons[id]
-        XCTAssertTrue(option.waitForExistence(timeout: 3)); option.tap()
+        XCTAssertTrue(option.waitForExistence(timeout: 3))
+        if !option.isHittable {
+            let scopeBar = app.scrollViews["marker-edit-scope"]
+            if scopeBar.exists { scopeBar.swipeLeft() }
+        }
+        option.tap()
     }
     @MainActor func testMembershipCoversStayInTheirOwnRowsWithoutBanner() {
         let app = XCUIApplication()
@@ -98,6 +102,7 @@ final class TripMarkerNoteUITests: XCTestCase {
         select("edit-scope-next-year", in: app)
         XCTAssertTrue(app.textFields["trip-note-title"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["trip-note-title"].value as? String, "另一场活动")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "统一编辑 · 旅行笔记视图"; shot.lifetime = .keepAlways; add(shot)
     }
     @MainActor func testMembershipReselectionKeepsTripAndSharedNotesStayAvailable() {
         let app = openPlace("demo-1")

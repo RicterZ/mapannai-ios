@@ -371,12 +371,14 @@ struct JourneyDayCardContent: View {
             if summary.count == 0 {
                 Text("还没有安排地点").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                JourneyRoutePreview(summary: summary, expanded: sharing || expandsRoutePreview, scheduledDay: expandsRoutePreview ? day : nil)
+                JourneyRoutePreview(summary: summary, expanded: sharing || expandsRoutePreview,
+                    scheduledDay: expandsRoutePreview ? day : nil,
+                    accentColor: Color(uiColor: RouteLineAppearance.color(day.colorIndex ?? index)))
             }
             if maximumCardHeight == nil { cardFooter }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(18)
             .modifier(JourneyCardHeightLimit(maximumHeight: maximumCardHeight, footer: cardFooter))
             .backgroundPreferenceValue(WeatherPhotoBounds.self) { bounds in
                 GeometryReader { geometry in
@@ -385,7 +387,12 @@ struct JourneyDayCardContent: View {
                     } else { Color(uiColor: .systemBackground) }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.06), radius: 10, y: 3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.primary)
@@ -431,7 +438,7 @@ struct JourneyDayCardContent: View {
     }
     private var placeCount: some View {
         Text("\(summary.count) 个地点" + (sharing ? "" : (summary.timing.map { " · " + $0 } ?? "")))
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption.weight(.medium)).foregroundStyle(Color(uiColor: .label).opacity(0.68))
             .fixedSize(horizontal: false, vertical: true)
     }
     @ViewBuilder private var temperature: some View {
@@ -503,6 +510,7 @@ private struct JourneyRoutePreview: View {
     let summary: JourneyDaySummary
     var expanded = false
     var scheduledDay: TripDay? = nil
+    var accentColor: Color = Color(uiColor: .secondaryLabel)
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private func stopTiming(_ stop: ChainStop?) -> some View {
@@ -522,9 +530,9 @@ private struct JourneyRoutePreview: View {
                     ForEach(Array(shown.enumerated()), id: \.offset) { index, name in
                         HStack(alignment: .top, spacing: 12) {
                             VStack(spacing: 0) {
-                                Circle().strokeBorder(Color(uiColor: .secondaryLabel), lineWidth: 1)
-                                    .frame(width: 6, height: 6).padding(.top, 7)
-                                Rectangle().fill(Color(uiColor: .separator)).frame(width: 1)
+                                Circle().fill(accentColor)
+                                    .frame(width: 7, height: 7).padding(.top, 6)
+                                Rectangle().fill(accentColor.opacity(0.32)).frame(width: 1.5)
                                     .opacity(index < shown.count - 1 || names.count > shown.count ? 1 : 0)
                             }.frame(width: 10).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 9) {

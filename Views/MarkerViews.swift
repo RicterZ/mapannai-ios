@@ -667,7 +667,7 @@ struct MarkerEditorView: View {
     }
 }
 
-private struct IPadMarkerDialogPresentation: ViewModifier {
+struct IPadMarkerDialogPresentation: ViewModifier {
     var allowsBackgroundInteraction = false
     @ViewBuilder func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
