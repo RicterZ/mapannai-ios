@@ -5,6 +5,8 @@ enum Theme {
     static let ink = Color(uiColor: .label)
     static let accent = Color(uiColor: .systemBlue)
     static let paper = Color(uiColor: .secondarySystemBackground)
+    /// Pure white/black Wallet-style canvas so elevated cards, photos, and maps stay bright and crisp.
+    static let archiveCanvas = Color(uiColor: .systemBackground)
     static let console = Color(uiColor: .systemBackground)
     static let consoleRaised = Color(uiColor: .tertiarySystemFill)
     static let cyan = Color(uiColor: .systemBlue)

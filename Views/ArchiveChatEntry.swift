@@ -42,7 +42,7 @@ struct ArchiveChatEntry: View {
                         Label("会话记录", systemImage: "clock.arrow.circlepath")
                             .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                            .background(Color(uiColor: .systemBackground), in: Capsule())
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
@@ -76,7 +76,7 @@ struct ArchiveChatEntry: View {
             }
             .padding(.leading, 16).padding(.trailing, input.isEmpty ? 16 : 6)
             .frame(minHeight: inputHeight)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
             .id("archive-chat-input-area")
             if let recent = planner.busy ? planner.conversation : planner.conversations.first {
                 Divider().padding(.top, 2)
@@ -102,12 +102,7 @@ struct ArchiveChatEntry: View {
             }
         }
         .padding(18)
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 24))
-        .overlay {
-            RoundedRectangle(cornerRadius: 24)
-                .strokeBorder(Color(uiColor: .separator).opacity(0.12), lineWidth: 0.75)
-        }
-        .shadow(color: .black.opacity(0.04), radius: 10, y: 4)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private func submit() {

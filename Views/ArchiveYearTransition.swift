@@ -52,6 +52,7 @@ struct ArchiveYearMotion {
         let source: ArchiveYearPose
         let destination: ArchiveYearPose
         let order: Double
+        var cardShadowOpacity: Float = 0
     }
     let size: CGSize
     let tiles: [Tile]
@@ -110,6 +111,13 @@ struct ArchiveYearTransition: UIViewRepresentable {
             card.addSubview(new)
             card.layer.transform = tile.source.transform
             card.alpha = tile.source.opacity
+            if tile.cardShadowOpacity > 0 {
+                card.layer.shadowColor = UIColor.black.cgColor
+                card.layer.shadowOpacity = tile.cardShadowOpacity
+                card.layer.shadowRadius = 14
+                card.layer.shadowOffset = CGSize(width: 0, height: 5)
+                card.layer.shadowPath = UIBezierPath(roundedRect: card.bounds, cornerRadius: 26).cgPath
+            }
             plane.addSubview(card)
             pairs.append((tile, card, new))
         }

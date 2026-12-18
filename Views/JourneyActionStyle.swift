@@ -9,20 +9,14 @@ struct JourneyActionStyle: ButtonStyle {
             .labelStyle(JourneyActionLabelStyle(compact: compact))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(primary ? Color(uiColor: .systemBackground) : Color(uiColor: .label))
-            .padding(.horizontal, compact ? 14 : 18).padding(.vertical, 12)
-            .frame(minHeight: 46)
+            .padding(.horizontal, compact ? 14 : 18).padding(.vertical, 10)
+            .frame(minHeight: 44)
             .background(
                 primary
                     ? Color(uiColor: .label).opacity(configuration.isPressed ? 0.8 : 1)
-                    : Color(uiColor: configuration.isPressed ? .tertiarySystemFill : .systemBackground),
+                    : Color(uiColor: configuration.isPressed ? .tertiarySystemFill : .secondarySystemBackground),
                 in: Capsule()
             )
-            .overlay {
-                if !primary {
-                    Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.24), lineWidth: 0.75)
-                }
-            }
-            .shadow(color: .black.opacity(configuration.isPressed ? 0.02 : (primary ? 0.12 : 0.05)), radius: primary ? 8 : 5, y: 3)
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.4)
     }

@@ -384,15 +384,10 @@ struct JourneyDayCardContent: View {
                 GeometryReader { geometry in
                     if let code = (shareWeather ?? dayWeather)?.weatherCode, let style = JourneyWeatherStyle(code: code) {
                         JourneyWeatherBackground(style: style, skyTop: bounds.map { geometry[$0].maxY } ?? 0)
-                    } else { Color(uiColor: .systemBackground) }
+                    } else { Color(uiColor: .secondarySystemBackground) }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.75)
-            }
-            .shadow(color: .black.opacity(0.06), radius: 10, y: 3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.primary)

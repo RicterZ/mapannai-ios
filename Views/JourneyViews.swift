@@ -564,7 +564,7 @@ struct JourneyArchiveView: View {
                     .animation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 0.35), value: createVisible)
             }
         }
-        .background { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() }
+        .background { Theme.archiveCanvas.ignoresSafeArea() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Visibility.hidden, for: .navigationBar)
@@ -766,7 +766,7 @@ struct JourneyArchiveView: View {
                                         .frame(height: 204)
                                         .overlay {
                                             RoundedRectangle(cornerRadius: 26)
-                                                .fill(Color(uiColor: .systemGroupedBackground).opacity(0.18))
+                                                .fill(Theme.archiveCanvas.opacity(0.22))
                                                 .allowsHitTesting(false)
                                         }
                                         .scaleEffect(0.985)
@@ -796,7 +796,7 @@ struct JourneyArchiveView: View {
             .refreshable { await store.refresh(force: true) }
             .accessibilityIdentifier("archive-trip-list")
             .frame(width: railWidth)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Theme.archiveCanvas)
 
             Divider()
 
@@ -840,7 +840,7 @@ struct JourneyArchiveView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Theme.archiveCanvas)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: focused?.trip.id)
         }
     }
@@ -862,7 +862,7 @@ struct JourneyArchiveView: View {
                 .frame(height: 204)
                 .overlay {
                     RoundedRectangle(cornerRadius: 26)
-                        .fill(Color(uiColor: .systemGroupedBackground).opacity(selected ? 0 : 0.30))
+                        .fill(Theme.archiveCanvas.opacity(selected ? 0 : 0.34))
                         .allowsHitTesting(false)
                 }
                 .scaleEffect(selected ? 1.018 : 0.985)
@@ -1121,8 +1121,7 @@ struct JourneyArchiveView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
-                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 20))
-                    .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color(uiColor: .separator).opacity(0.12), lineWidth: 0.75) }
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(independent.enumerated()), id: \.element.id) { idx, marker in
@@ -1151,9 +1150,7 @@ struct JourneyArchiveView: View {
                         }
                     }
                 }
-                .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 20))
-                .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color(uiColor: .separator).opacity(0.12), lineWidth: 0.75) }
-                .shadow(color: .black.opacity(0.04), radius: 8, y: 3)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("archive-saved-places")
             }
         }
@@ -1456,11 +1453,12 @@ struct JourneyArchiveView: View {
             .min().map { $0 + 102 }
         let perspective = !reduceMotion && !typeSize.isAccessibilitySize
         var tiles: [ArchiveYearMotion.Tile] = []
-        func tile(id: String, image: UIImage, targetImage: UIImage? = nil, home: ArchiveYearPose, flat: ArchiveYearPose, order: Double) {
+        func tile(id: String, image: UIImage, targetImage: UIImage? = nil, home: ArchiveYearPose, flat: ArchiveYearPose, order: Double, cardShadowOpacity: Float = 0) {
             tiles.append(ArchiveYearMotion.Tile(id: id, image: returning ? (targetImage ?? image) : image,
                 targetImage: returning ? image : (targetImage ?? image),
-                source: returning ? flat : home, destination: returning ? home : flat, order: order))
+                source: returning ? flat : home, destination: returning ? home : flat, order: order, cardShadowOpacity: cardShadowOpacity))
         }
+        let cardShadowOpacity: Float = colorScheme == .dark ? 0.28 : 0.08
         for (index, trip) in trips.enumerated() {
             guard let slot = cardFrames[trip.id] else { continue }
             let target = yearLayout.cards[trip.id]
@@ -1469,12 +1467,12 @@ struct JourneyArchiveView: View {
             let targetVisible = target.map { $0.minY < height + 204 && $0.maxY > 0 } ?? false
             guard homeVisible || targetVisible else { continue }
             guard let image = archiveImage(
-                JourneyArchiveCard(trip: trip, colorIndex: index, number: number(for: trip), photo: coverPhoto(trip)), width: slot.width, height: 204) else { continue }
+                JourneyArchiveCard(trip: trip, colorIndex: index, number: number(for: trip), photo: coverPhoto(trip), showsShadow: false), width: slot.width, height: 204) else { continue }
             let home = ArchiveYearPose(slot: slot, transform: ArchiveStorage.transform(
                 enabled: perspective && !topIDs.contains(trip.id), midY: slot.minY + 102, viewportHeight: height, baseMidY: baseMidY))
             let flat = yearLayout.cards[trip.id].map { ArchiveYearPose(slot: $0) }
                 ?? ArchiveYearPose(slot: slot, transform: home.transform, opacity: 0)
-            tile(id: trip.id, image: image, home: home, flat: flat, order: Double(index) + 1)
+            tile(id: trip.id, image: image, home: home, flat: flat, order: Double(index) + 1, cardShadowOpacity: cardShadowOpacity)
         }
         if !chatEntryFrame.isEmpty,
            let image = archiveImage(ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible, snapshotOnly: true),
@@ -1686,13 +1684,8 @@ private struct ArchiveSavedPlaceCard: View {
             }.padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(width: min(width, 280))
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(Color(uiColor: .separator).opacity(0.12), lineWidth: 0.75)
-        }
-        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
-        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -1764,11 +1757,7 @@ private struct ArchiveHeading: View {
             .font(.system(size: 18, weight: .regular))
             .foregroundStyle(Color(uiColor: .label))
             .frame(width: 40, height: 40)
-            .background(Color(uiColor: .systemBackground), in: Circle())
-            .overlay {
-                Circle().strokeBorder(Color(uiColor: .separator).opacity(0.16), lineWidth: 0.75)
-            }
-            .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+            .background(Color(uiColor: .secondarySystemBackground), in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Circle())
     }
@@ -1967,6 +1956,7 @@ private struct JourneyArchiveCard: View {
     var number: Int? = nil
     var photo: UIImage? = nil
     var isPlaceholder = false
+    var showsShadow = true
     @Environment(\.colorScheme) private var colorScheme
     private static func formattedRange(start: String, end: String) -> String {
         let s = start.replacingOccurrences(of: "-", with: ".")
@@ -1990,9 +1980,9 @@ private struct JourneyArchiveCard: View {
                     .frame(width: 38, height: 38)
                     .background(Color(uiColor: .secondarySystemBackground).opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(trip.name).font(.title3.weight(.semibold)).lineLimit(2)
+                    Text(trip.name).font(.title3.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
                     Text(isPlaceholder ? "从一个想去的地方开始。" : Self.formattedRange(start: trip.startDate, end: trip.endDate))
-                        .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                        .font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Color(uiColor: .label).opacity(0.62))
                 }
                 Spacer(minLength: 0)
             }
@@ -2005,20 +1995,20 @@ private struct JourneyArchiveCard: View {
                     Text(isPlaceholder ? "旅途档案" : ongoing ? "旅途中" : status)
                         .font(.caption2.weight(.semibold))
                 }
-                .foregroundStyle(ongoing ? liveGreen : .secondary)
+                .foregroundStyle(ongoing ? liveGreen : Color(uiColor: .label).opacity(0.72))
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background {
-                    Capsule().fill(ongoing ? liveGreen.opacity(0.12) : Color(uiColor: .secondaryLabel).opacity(0.06))
-                        .overlay { if !ongoing { Capsule().fill(accent.opacity(0.08)) } }
+                    Capsule().fill(ongoing ? liveGreen.opacity(0.14) : Color(uiColor: .secondaryLabel).opacity(0.08))
+                        .overlay { if !ongoing { Capsule().fill(accent.opacity(0.10)) } }
                 }
                 .accessibilityIdentifier(ongoing ? "archive-ongoing-\(trip.id)" : "archive-status-\(trip.id)")
                 if !isPlaceholder {
                     Text("\(trip.days.count) 天 · \(trip.referencedMarkerIDs.count) 处")
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(Color(uiColor: .label).opacity(0.62))
                 }
                 Spacer(minLength: 0)
                 Text(String(format: "No. %03d", isPlaceholder ? 1 : (number ?? colorIndex + 1)))
-                    .font(.caption2.monospaced()).tracking(1.2).foregroundStyle(.secondary)
+                    .font(.caption2.monospaced().weight(.medium)).tracking(1.2).foregroundStyle(Color(uiColor: .label).opacity(0.55))
                     .accessibilityIdentifier("archive-number-\(trip.id)")
             }
         }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
@@ -2027,32 +2017,32 @@ private struct JourneyArchiveCard: View {
                 let base = Color(uiColor: .systemBackground)
                 ZStack {
                     base
-                    LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.18 : 0.12), accent.opacity(0.02)],
+                    LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.22 : 0.16), accent.opacity(colorScheme == .dark ? 0.06 : 0.05)],
                         startPoint: .topLeading, endPoint: .bottomTrailing)
                     if let photo {
                         Image(uiImage: photo).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
-                            .saturation(0.82)
-                        LinearGradient(stops: [.init(color: base, location: 0),
-                            .init(color: base.opacity(0.95), location: 0.34),
-                            .init(color: base.opacity(0.65), location: 0.58),
-                            .init(color: base.opacity(0.10), location: 1)],
-                            startPoint: .leading, endPoint: .trailing)
-                        LinearGradient(colors: [.clear, base.opacity(0.88)], startPoint: .center, endPoint: .bottom)
+                            .saturation(0.76)
+                        LinearGradient(stops: [
+                            .init(color: base, location: 0),
+                            .init(color: base.opacity(0.97), location: 0.44),
+                            .init(color: base.opacity(0.82), location: 0.68),
+                            .init(color: base.opacity(0.26), location: 1)
+                        ], startPoint: .leading, endPoint: .trailing)
+                        LinearGradient(stops: [
+                            .init(color: base.opacity(0.55), location: 0),
+                            .init(color: .clear, location: 0.45),
+                            .init(color: base.opacity(0.82), location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
                     }
-                }.clipShape(RoundedRectangle(cornerRadius: 26))
+                }.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 26)
-                .strokeBorder(
-                    LinearGradient(colors: [
-                        Color.white.opacity(colorScheme == .dark ? 0.14 : 0.70),
-                        Color(uiColor: .separator).opacity(0.18)
-                    ], startPoint: .top, endPoint: .bottom),
-                    lineWidth: 0.75
-                )
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.28 : 0.18), lineWidth: 0.5)
         }
+        .shadow(color: showsShadow ? .black.opacity(colorScheme == .dark ? 0.28 : 0.08) : .clear, radius: showsShadow ? 14 : 0, y: showsShadow ? 5 : 0)
         .accessibilityElement(children: .combine)
     }
 }
@@ -2115,7 +2105,7 @@ private struct ArchiveCardTransition: UIViewRepresentable {
         for card in cards where card.trip.id == selectedID ||
             (card.frame.minY < height + 204 && card.frame.minY + 408 > 0) {
             let cardHeight = (gridMode || card.horizontalPose != nil) ? card.frame.height : 204
-            let renderer = ImageRenderer(content: JourneyArchiveCard(trip: card.trip, colorIndex: card.index, number: card.number, photo: card.photo)
+            let renderer = ImageRenderer(content: JourneyArchiveCard(trip: card.trip, colorIndex: card.index, number: card.number, photo: card.photo, showsShadow: false)
                 .frame(width: card.frame.width, height: cardHeight)
                 .environment(\.colorScheme, colorScheme)
                 .environment(\.dynamicTypeSize, typeSize))
@@ -2136,6 +2126,11 @@ private struct ArchiveCardTransition: UIViewRepresentable {
             } else {
                 let imageView = UIImageView(image: image)
                 imageView.frame = CGRect(x: card.frame.minX, y: card.frame.minY, width: card.frame.width, height: cardHeight)
+                imageView.layer.shadowColor = UIColor.black.cgColor
+                imageView.layer.shadowOpacity = colorScheme == .dark ? 0.28 : 0.08
+                imageView.layer.shadowRadius = 14
+                imageView.layer.shadowOffset = CGSize(width: 0, height: 5)
+                imageView.layer.shadowPath = UIBezierPath(roundedRect: imageView.bounds, cornerRadius: 26).cgPath
                 view = imageView
             }
             let plane = UIView(frame: CGRect(x: 0, y: 0, width: card.frame.maxX, height: height))
@@ -2225,7 +2220,7 @@ private struct ArchiveCardTransition: UIViewRepresentable {
            coordinator.selectedDestinationView == nil,
            let sourceView = coordinator.selectedSourceView,
            (abs(destination.width - coordinator.slotBounds.width) > 1 || abs(destination.height - coordinator.slotBounds.height) > 1) {
-            let renderer = ImageRenderer(content: JourneyArchiveCard(trip: card.trip, colorIndex: card.index, number: card.number, photo: card.photo)
+            let renderer = ImageRenderer(content: JourneyArchiveCard(trip: card.trip, colorIndex: card.index, number: card.number, photo: card.photo, showsShadow: false)
                 .frame(width: destination.width, height: destination.height)
                 .environment(\.colorScheme, colorScheme)
                 .environment(\.dynamicTypeSize, typeSize))
