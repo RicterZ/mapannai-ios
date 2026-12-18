@@ -106,21 +106,8 @@ struct JourneyGuideMapCard: View {
                 JourneyGuidePreviewMap(trip: trip, markers: markers, routes: routes)
                     .allowsHitTesting(false)
                 VStack {
-                    HStack(alignment: .center) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "map.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("全程导览")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay { Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5) }
-
-                        Spacer(minLength: 8)
-
+                    HStack {
+                        Spacer(minLength: 0)
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.primary)

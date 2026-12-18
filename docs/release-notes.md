@@ -1,10 +1,10 @@
-MapAnNai iOS 0.0.7
+MapAnNai iOS 0.0.8
 
 - 地点编辑页重构：移除下拉范围菜单，改为导航栏下方横向胶囊直选（带未保存草稿提示），旅行笔记页与通用资料页统一纯白表单视觉、封面右上角移除操作及底部主操作按钮。
 - 首页视觉与 iPad Apple Wallet 大屏重构：设置按钮移至页头右上角随页面滚动，旅途卡、年份卡与「聊聊下一程」卡片升级对比与质感；iPad 横屏采用左侧实体卡包 + 右侧实时详情舞台，竖屏采用标准比例 2 列物理年份叠卡堆。
 - 旅途详情页升级：标题卡下方新增等高（204pt）不可交互的全程导览预览地图卡片，点击进入完整可交互全程导览；隐藏详情页滚动条，拉开操作行与每日篇章卡片层级对比，路线节点呼应分日路线色。
 - 转场动画优化：收紧卡片展开阻尼弹簧、新增左边缘右滑交互式返回、年份抽屉微错峰展开，修复 iPad 卡片宽幅切换时的位图拉伸与年份卡闪现。
 
-下载 `MapAnNai-0.0.7-unsigned.ipa`，按 [安装说明](https://github.com/RicterZ/mapannai-ios/blob/main/README.zh.md) 签名安装。需 iOS / iPadOS 17及以上。附件 `.sha256` 用于校验IPA完整性。
+下载 `MapAnNai-0.0.8-unsigned.ipa`，按 [安装说明](https://github.com/RicterZ/mapannai-ios/blob/main/README.zh.md) 签名安装。需 iOS / iPadOS 17及以上。附件 `.sha256` 用于校验IPA完整性。
 
 此包未签名。AltStore重签可能改变Bundle ID，高德Key需要匹配最终标识；本发布不代表已验证任意账号的AltStore重签兼容性。
