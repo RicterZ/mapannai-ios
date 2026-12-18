@@ -434,178 +434,16 @@ struct JourneyArchiveView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                Group {
-                    if usesIPadArchive(geometry.size) {
-                        ipadArchive(size: geometry.size)
-                    } else {
-                        archive(height: slotViewportHeight ?? geometry.size.height)
-                    }
-                }
-                    .opacity(yearMotion == nil && (expandedYear == nil || !yearReady) ? 1 : 0)
-                    .allowsHitTesting(openedID == nil && expandedYear == nil && yearMotion == nil)
-                    .disabled(expandedYear != nil || openedID != nil || yearMotion != nil)
-                    .accessibilityHidden(openedID != nil || expandedYear != nil)
-                if let year = expandedYear {
-                    yearArchive(year, height: geometry.size.height)
-                        .zIndex(1)
-                        .opacity(yearReady && yearMotion == nil ? 1 : 0)
-                        .allowsHitTesting(yearReady && yearMotion == nil && openedID == nil)
-                        .accessibilityHidden(!yearReady || yearMotion != nil || openedID != nil)
-                        .task(id: year) {
-                            await prepareYearOpening(year, size: geometry.size,
-                                screenTop: -geometry.frame(in: .global).minY)
-                        }
-                }
-                if let motion = yearMotion {
-                    ArchiveYearTransition(motion: motion, reduceMotion: reduceMotion) {
-                        var transaction = Transaction(); transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            if motion.returning { expandedYear = nil; yearReady = false; yearLayout = ArchiveYearLayout() }
-                            yearMotion = nil
-                        }
-                    }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-                    .zIndex(50)
-                }
-                if let trip = openedTrip {
-                    ZStack(alignment: .topLeading) {
-                        JourneyDaysContents(store: store, trip: trip, onSelectDay: { onSelect(trip, $0) }, landscapeLayout: UIDevice.current.userInterfaceIdiom == .pad && geometry.size.width > geometry.size.height, archiveColorIndex: openingIndex, archiveNumber: number(for: trip),
-                            archiveHeaderVisible: cardInList,
-                            archiveContentVisible: detailVisible,
-                            initialDayID: initialDayID,
-                            initialDayScrollReady: cardInList && !closing,
-                            archivePhoto: coverPhoto(trip) ?? transferCards.first { $0.id == trip.id }?.photo,
-                            onArchiveHeaderFrame: {
-                                let origin = geometry.frame(in: .global).origin
-                                headerGeometry.frame = $0.offsetBy(dx: -origin.x, dy: -origin.y)
-                            })
-                            .id(trip.id)
-                            .listStyle(.insetGrouped)
-                            .contentMargins(.top, 16, for: .scrollContent)
-                            .scrollClipDisabled()
-                            .modifier(ArchiveDetailScrollEdges())
-                            .scrollContentBackground(.hidden)
-                            .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad && geometry.size.width > geometry.size.height ? .infinity : 640).frame(maxWidth: .infinity)
-                            .allowsHitTesting(detailVisible && !closing)
-                            .scaleEffect(1 - detailEdgeDragProgress * 0.04, anchor: .center)
-                            .offset(x: detailEdgeDragProgress * 44)
-                            .opacity(1 - detailEdgeDragProgress * 0.18)
-                            .overlay {
-                                if cardInList && !closing {
-                                    ArchiveEdgeSwipeBack(
-                                        onProgress: { progress in
-                                            detailEdgeDragProgress = progress
-                                        },
-                                        onCancel: {
-                                            withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.05)) {
-                                                detailEdgeDragProgress = 0
-                                            }
-                                        },
-                                        onCommit: {
-                                            var transaction = Transaction(); transaction.disablesAnimations = true
-                                            withTransaction(transaction) { detailEdgeDragProgress = 0 }
-                                            close()
-                                        }
-                                    )
-                                }
-                            }
-                            .zIndex(Double(openingIndex))
-                            .task(id: trip.id) { await beginTransition(trip) }
-                        if transitionStarted {
-                            ArchiveCardTransition(heading: transferHeading, separatorFrame: transferSeparatorFrame, cards: transferCards, dividers: transferDividers, selectedID: trip.id,
-                                destination: destinationFrame, height: slotViewportHeight ?? geometry.size.height, width: geometry.size.width,
-                                expanded: detailVisible, handedOff: cardInList, reduceMotion: reduceMotion, gridMode: ipadArchiveActive) {
-                                    if detailVisible && !closing {
-                                        cardInList = true
-                                    } else if closing {
-                                        var transaction = Transaction(); transaction.disablesAnimations = true
-                                        withTransaction(transaction) {
-                                            transitionStarted = false
-                                            openedID = nil
-                                            slotViewportHeight = nil
-                                            closing = false
-                                        }
-                                    }
-                                }
-                                .frame(width: geometry.size.width, height: geometry.size.height)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                                .zIndex(100)
-                        }
-                    }
-                    .zIndex(100)
-                }
-            }
-            .coordinateSpace(name: "journey-archive")
-            .mask(alignment: .top) {
-                Rectangle().ignoresSafeArea(.container)
-            }
+            archiveStage(geometry: geometry)
         }
         .onGeometryChange(for: Bool.self) { usesIPadArchive($0.size) } action: { ipadArchiveActive = $0 }
-        .overlay(alignment: .bottomTrailing) {
-            let createVisible = (openedID == nil || closing) &&
-                (expandedYear == nil || yearMotion?.returning == true)
-            if !trips.isEmpty && !ipadArchiveActive {
-                Button { creating = true } label: {
-                    Image(systemName: "plus").font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .frame(width: 54, height: 54)
-                        .background(Color(uiColor: .label), in: Circle())
-                        .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
-                        .contentShape(Circle())
-                }.buttonStyle(.plain).accessibilityLabel("创建旅行").accessibilityIdentifier("archive-create")
-                    .padding(.trailing, 24).padding(.bottom, 16)
-                    .offset(x: createVisible || reduceMotion ? 0 : 100)
-                    .opacity(createVisible ? 1 : 0)
-                    .allowsHitTesting(createVisible && yearMotion == nil && !closing)
-                    .accessibilityHidden(!createVisible)
-                    .animation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 0.35), value: createVisible)
-            }
-        }
+        .overlay(alignment: .bottomTrailing) { createFloatingButton }
         .background { Theme.archiveCanvas.ignoresSafeArea() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Visibility.hidden, for: .navigationBar)
         .tint(Color(uiColor: .label))
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Group {
-                    if openedID != nil && !closing {
-                        Button(action: close) {
-                            Image(systemName: "chevron.left").font(.system(size: 20, weight: .regular))
-                                .foregroundStyle(Color(uiColor: .label))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }.accessibilityLabel("返回我的旅途")
-                            .accessibilityIdentifier("archive-detail-close").buttonStyle(.plain)
-                    } else if expandedYear != nil {
-                        Button {
-                            guard yearMotion == nil, yearReady else { return }
-                            yearMotion = makeYearMotion(returning: true)
-                        } label: {
-                            Image(systemName: "chevron.left").font(.system(size: 20, weight: .regular))
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("返回我的旅途")
-                            .accessibilityIdentifier("archive-year-close")
-                            .disabled(yearMotion != nil || !yearReady)
-                    } else {
-                        // Preserve navigation geometry without leaving a hidden UIKit button.
-                        Color.clear.frame(width: 44, height: 44).allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                }.transaction { $0.animation = nil }
-            }.journeyBareBackground
-            ToolbarItem(placement: .topBarTrailing) {
-                if let trip = openedTrip, !closing {
-                    Button { sharing = trip } label: {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 20, weight: .regular))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(Color(uiColor: .label)).tint(Color(uiColor: .label))
-                        .accessibilityLabel("分享旅途").accessibilityIdentifier("journey-share-image")
-                }
-            }.journeyBareBackground
-        }
+        .toolbar { archiveToolbar }
         .task(id: photoURLs) {
             let urls = photoURLs
             for url in urls where photos[url] == nil {
@@ -651,6 +489,183 @@ struct JourneyArchiveView: View {
             TripCreationView(store: store, initial: draft)
         }
         .journeyError(store: store, enabled: !mapVisible && store.dayEditorDraft == nil)
+    }
+
+    private func archiveStage(geometry: GeometryProxy) -> some View {
+        ZStack(alignment: .topLeading) {
+            Group {
+                if usesIPadArchive(geometry.size) {
+                    ipadArchive(size: geometry.size)
+                } else {
+                    archive(height: slotViewportHeight ?? geometry.size.height)
+                }
+            }
+            .opacity(yearMotion == nil && (expandedYear == nil || !yearReady) ? 1 : 0)
+            .allowsHitTesting(openedID == nil && expandedYear == nil && yearMotion == nil)
+            .disabled(expandedYear != nil || openedID != nil || yearMotion != nil)
+            .accessibilityHidden(openedID != nil || expandedYear != nil)
+            if let year = expandedYear {
+                yearArchive(year, height: geometry.size.height)
+                    .zIndex(1)
+                    .opacity(yearReady && yearMotion == nil ? 1 : 0)
+                    .allowsHitTesting(yearReady && yearMotion == nil && openedID == nil)
+                    .accessibilityHidden(!yearReady || yearMotion != nil || openedID != nil)
+                    .task(id: year) {
+                        await prepareYearOpening(year, size: geometry.size,
+                            screenTop: -geometry.frame(in: .global).minY)
+                    }
+            }
+            if let motion = yearMotion {
+                ArchiveYearTransition(motion: motion, reduceMotion: reduceMotion) {
+                    var transaction = Transaction(); transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        if motion.returning { expandedYear = nil; yearReady = false; yearLayout = ArchiveYearLayout() }
+                        yearMotion = nil
+                    }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .allowsHitTesting(false).accessibilityHidden(true)
+                .zIndex(50)
+            }
+            if let trip = openedTrip {
+                openedDetailOverlay(trip: trip, geometry: geometry)
+            }
+        }
+        .coordinateSpace(name: "journey-archive")
+        .mask(alignment: .top) {
+            Rectangle().ignoresSafeArea(.container)
+        }
+    }
+
+    private func openedDetailOverlay(trip: Trip, geometry: GeometryProxy) -> some View {
+        let isPadLandscape = UIDevice.current.userInterfaceIdiom == .pad && geometry.size.width > geometry.size.height
+        return ZStack(alignment: .topLeading) {
+            JourneyDaysContents(store: store, trip: trip, onSelectDay: { onSelect(trip, $0) }, landscapeLayout: isPadLandscape, archiveColorIndex: openingIndex, archiveNumber: number(for: trip),
+                archiveHeaderVisible: cardInList,
+                archiveContentVisible: detailVisible,
+                initialDayID: initialDayID,
+                initialDayScrollReady: cardInList && !closing,
+                archivePhoto: coverPhoto(trip) ?? transferCards.first { $0.id == trip.id }?.photo,
+                onArchiveHeaderFrame: {
+                    let origin = geometry.frame(in: .global).origin
+                    headerGeometry.frame = $0.offsetBy(dx: -origin.x, dy: -origin.y)
+                })
+                .id(trip.id)
+                .listStyle(.insetGrouped)
+                .contentMargins(.top, 16, for: .scrollContent)
+                .scrollClipDisabled()
+                .modifier(ArchiveDetailScrollEdges())
+                .scrollContentBackground(.hidden)
+                .frame(maxWidth: isPadLandscape ? .infinity : 640).frame(maxWidth: .infinity)
+                .allowsHitTesting(detailVisible && !closing)
+                .scaleEffect(1 - detailEdgeDragProgress * 0.04, anchor: .center)
+                .offset(x: detailEdgeDragProgress * 44)
+                .opacity(1 - detailEdgeDragProgress * 0.18)
+                .overlay {
+                    if cardInList && !closing {
+                        ArchiveEdgeSwipeBack(
+                            onProgress: { progress in
+                                detailEdgeDragProgress = progress
+                            },
+                            onCancel: {
+                                withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.05)) {
+                                    detailEdgeDragProgress = 0
+                                }
+                            },
+                            onCommit: {
+                                var transaction = Transaction(); transaction.disablesAnimations = true
+                                withTransaction(transaction) { detailEdgeDragProgress = 0 }
+                                close()
+                            }
+                        )
+                    }
+                }
+                .zIndex(Double(openingIndex))
+                .task(id: trip.id) { await beginTransition(trip) }
+            if transitionStarted {
+                ArchiveCardTransition(heading: transferHeading, separatorFrame: transferSeparatorFrame, cards: transferCards, dividers: transferDividers, selectedID: trip.id,
+                    destination: destinationFrame, height: slotViewportHeight ?? geometry.size.height, width: geometry.size.width,
+                    expanded: detailVisible, handedOff: cardInList, reduceMotion: reduceMotion, gridMode: ipadArchiveActive) {
+                        if detailVisible && !closing {
+                            cardInList = true
+                        } else if closing {
+                            var transaction = Transaction(); transaction.disablesAnimations = true
+                            withTransaction(transaction) {
+                                transitionStarted = false
+                                openedID = nil
+                                slotViewportHeight = nil
+                                closing = false
+                            }
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .zIndex(100)
+            }
+        }
+        .zIndex(100)
+    }
+
+    @ViewBuilder
+    private var createFloatingButton: some View {
+        let createVisible = (openedID == nil || closing) &&
+            (expandedYear == nil || yearMotion?.returning == true)
+        if !trips.isEmpty && !ipadArchiveActive {
+            Button { creating = true } label: {
+                Image(systemName: "plus").font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(width: 54, height: 54)
+                    .background(Color(uiColor: .label), in: Circle())
+                    .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+                    .contentShape(Circle())
+            }.buttonStyle(.plain).accessibilityLabel("创建旅行").accessibilityIdentifier("archive-create")
+                .padding(.trailing, 24).padding(.bottom, 16)
+                .offset(x: createVisible || reduceMotion ? 0 : 100)
+                .opacity(createVisible ? 1 : 0)
+                .allowsHitTesting(createVisible && yearMotion == nil && !closing)
+                .accessibilityHidden(!createVisible)
+                .animation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 0.35), value: createVisible)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var archiveToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Group {
+                if openedID != nil && !closing {
+                    Button(action: close) {
+                        Image(systemName: "chevron.left").font(.system(size: 20, weight: .regular))
+                            .foregroundStyle(Color(uiColor: .label))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }.accessibilityLabel("返回我的旅途")
+                        .accessibilityIdentifier("archive-detail-close").buttonStyle(.plain)
+                } else if expandedYear != nil {
+                    Button {
+                        guard yearMotion == nil, yearReady else { return }
+                        yearMotion = makeYearMotion(returning: true)
+                    } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 20, weight: .regular))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("返回我的旅途")
+                        .accessibilityIdentifier("archive-year-close")
+                        .disabled(yearMotion != nil || !yearReady)
+                } else {
+                    // Preserve navigation geometry without leaving a hidden UIKit button.
+                    Color.clear.frame(width: 44, height: 44).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }.transaction { $0.animation = nil }
+        }.journeyBareBackground
+        ToolbarItem(placement: .topBarTrailing) {
+            if let trip = openedTrip, !closing {
+                Button { sharing = trip } label: {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 20, weight: .regular))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(Color(uiColor: .label)).tint(Color(uiColor: .label))
+                    .accessibilityLabel("分享旅途").accessibilityIdentifier("journey-share-image")
+            }
+        }.journeyBareBackground
     }
 
     private func usesIPadArchive(_ size: CGSize) -> Bool {
