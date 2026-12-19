@@ -146,19 +146,27 @@ struct TripCreationView: View {
     }
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             if !compact { heading("旅途名称") }
             HStack(spacing: TripEditorLayout.fieldSpacing) {
                 Button {
                     nameFocused = false
                     iconPickerVisible = true
                 } label: {
-                    HStack(spacing: 5) {
-                        PlaceIconView(emoji: emoji, size: calendarVisible ? 26 : 32)
+                    HStack(spacing: 4) {
+                        PlaceIconView(emoji: emoji, size: calendarVisible ? 24 : 28)
                             .frame(width: TripEditorLayout.iconWidth)
-                        Image(systemName: "chevron.down").font(.system(size: 10)).foregroundStyle(.tertiary)
-                    }.frame(width: TripEditorLayout.leadingWidth, height: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(width: TripEditorLayout.leadingWidth, height: 44, alignment: .center)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }.buttonStyle(.plain).accessibilityLabel("旅行图标：\(emoji)")
                     .accessibilityIdentifier("trip-icon-picker")
                     .popover(isPresented: $iconPickerVisible, arrowEdge: .top) {
@@ -208,8 +216,13 @@ struct TripCreationView: View {
                     .accessibilityLabel("旅途名称")
                     .accessibilityIdentifier("trip-name-field")
             }
-            .padding(.vertical, 8)
-            Divider()
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -221,7 +234,7 @@ struct TripCreationView: View {
     }
 
     private var coverPicker: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 heading("封面图")
                 Spacer()
@@ -236,35 +249,43 @@ struct TripCreationView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(coverImage == nil ? .primary : .secondary)
                     .padding(.vertical, 6)
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .frame(minHeight: 36).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("trip-cover-auto")
                     .accessibilityAddTraits(coverImage == nil ? .isSelected : [])
             }
-            if coverPlaces.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "photo").font(.system(size: 28, weight: .light))
-                    Text("旅途内暂无地点封面图").font(.subheadline)
-                    Text("为地点添加封面后，可在这里选择").font(.caption)
-                }
-                .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 28)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-            } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                    ForEach(coverPlaces) { marker in
-                        Button { coverImage = PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id) } label: {
-                            TripCoverThumbnail(url: PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id).flatMap(imageURL),
-                                selected: coverImage == PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id))
-                        }.buttonStyle(.plain).accessibilityLabel(marker.title)
-                            .accessibilityAddTraits(coverImage == PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id) ? .isSelected : [])
-                            .accessibilityIdentifier("trip-cover-" + marker.id)
+            Group {
+                if coverPlaces.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo").font(.system(size: 26, weight: .light))
+                        Text("旅途内暂无地点封面图").font(.subheadline)
+                        Text("为地点添加封面后，可在这里选择").font(.caption)
                     }
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24)
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                        ForEach(coverPlaces) { marker in
+                            Button { coverImage = PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id) } label: {
+                                TripCoverThumbnail(url: PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id).flatMap(imageURL),
+                                    selected: coverImage == PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id))
+                            }.buttonStyle(.plain).accessibilityLabel(marker.title)
+                                .accessibilityAddTraits(coverImage == PlaceImage.image(marker: marker, trips: store.trips, tripID: trip?.id) ? .isSelected : [])
+                                .accessibilityIdentifier("trip-cover-" + marker.id)
+                        }
+                    }
+                    .padding(12)
                 }
+            }
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    .allowsHitTesting(false)
             }
         }
     }
 
     private var dates: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             if !nameFocused { heading("旅行日期") }
             VStack(spacing: 0) {
                 Button {
@@ -273,42 +294,50 @@ struct TripCreationView: View {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { calendarVisible.toggle() }
                 } label: {
                     HStack(spacing: TripEditorLayout.fieldSpacing) {
-                        Image(systemName: "calendar").font(.system(size: 23, weight: .regular))
+                        Image(systemName: "calendar").font(.system(size: 20, weight: .regular))
+                            .foregroundStyle(.secondary)
                             .frame(width: TripEditorLayout.iconWidth)
-                            .frame(width: TripEditorLayout.leadingWidth, alignment: .leading)
-                        Text(rangeLabel).font(.system(size: inputSize - 1, weight: .semibold)).multilineTextAlignment(.leading)
+                            .frame(width: TripEditorLayout.leadingWidth, alignment: .center)
+                        Text(rangeLabel).font(.system(size: inputSize - 2, weight: .semibold)).multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold))
+                        Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.tertiary).rotationEffect(.degrees(calendarVisible ? 90 : 0))
-                    }.padding(.vertical, 20)
+                    }.padding(.horizontal, 14).padding(.vertical, 16)
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("旅行日期")
                     .accessibilityValue(rangeLabel).accessibilityIdentifier("trip-date-range")
                 if calendarVisible {
+                    Divider().padding(.horizontal, 14)
                     TripRangeCalendar(range: $range) {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { calendarVisible = false }
                     }
+                    .padding(.horizontal, 8).padding(.bottom, 10)
                 }
             }
-            .overlay(alignment: .bottom) { Divider() }
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
             Text("\(range.start.formatted(.dateTime.year().locale(Locale(identifier: "zh_CN")))) · 共 \(range.dayCount) 天")
-                .font(.footnote).foregroundStyle(.secondary).padding(.top, -6)
+                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
                 .accessibilityIdentifier("trip-date-summary")
             if let trip, range.dayCount < minimumDays {
                 Text("至少保留原有 \(trip.minimumEditableDayCount) 天，可整体改期或延长旅途。")
-                    .font(.footnote).foregroundStyle(.red).accessibilityIdentifier("trip-minimum-days-error")
+                    .font(.footnote).foregroundStyle(.red).padding(.horizontal, 6).accessibilityIdentifier("trip-minimum-days-error")
             } else if trip != nil {
                 Text("已有行程按顺序保留；延长部分为空白日。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
             }
             if !range.isValid {
                 Text("一次最多创建 367 天，请缩短日期范围。")
-                    .font(.footnote).foregroundStyle(.red).accessibilityIdentifier("trip-range-error")
+                    .font(.footnote).foregroundStyle(.red).padding(.horizontal, 6).accessibilityIdentifier("trip-range-error")
             }
         }
     }
     private func heading(_ title: String) -> some View {
-        Text(title).font(.system(size: headingSize, weight: .semibold)).tracking(-0.6).accessibilityAddTraits(.isHeader)
+        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
     }
     private var rangeLabel: String {
         let crossYear = range.calendar.component(.year, from: range.start) != range.calendar.component(.year, from: range.end)

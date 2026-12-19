@@ -17,12 +17,13 @@ struct TripDestinationPicker: View {
     @ScaledMetric(relativeTo: .title2) private var headingSize = 22
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             if !compact || selection.isEmpty {
-                Text("目的地").font(.system(size: headingSize, weight: .semibold))
+                Text("目的地").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
                     .accessibilityAddTraits(.isHeader)
             }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 if compact && !focused && !selection.isEmpty {
                     HStack {
                         Text(selection.map(\.name).joined(separator: " · "))
@@ -46,9 +47,9 @@ struct TripDestinationPicker: View {
                         Divider()
                     }
                     HStack(spacing: TripEditorLayout.fieldSpacing) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 22)).accessibilityHidden(true)
+                        Image(systemName: "magnifyingglass").font(.system(size: 19)).foregroundStyle(.secondary).accessibilityHidden(true)
                             .frame(width: TripEditorLayout.iconWidth)
-                            .frame(width: TripEditorLayout.leadingWidth, alignment: .leading)
+                            .frame(width: TripEditorLayout.leadingWidth, alignment: .center)
                         DestinationSearchField(placeholder: selection.isEmpty ? "搜索城市或省份" : "添加另一处目的地",
                             text: $query, focused: Binding(get: { focused }, set: { focused = $0 }),
                             enabled: selection.count < 20)
@@ -69,8 +70,14 @@ struct TripDestinationPicker: View {
                     .zIndex(1)
                 }
             }
-            .padding(.vertical, compact ? 12 : 16)
+            .padding(.horizontal, 14).padding(.vertical, compact ? 10 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
         }
         .onChange(of: focused) { _, value in if value { onSearchFocus() } }
         .onChange(of: query) { _, value in if value.count > 200 { query = String(value.prefix(200)) } }
@@ -115,10 +122,10 @@ struct TripDestinationPicker: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: error != nil ? 80 : min(224, CGFloat(results.count) * 53))
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(uiColor: .separator).opacity(0.35), lineWidth: 0.5) }
-        .shadow(color: .black.opacity(0.07), radius: 8, y: 3)
+        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.24), lineWidth: 0.5) }
+        .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
         .accessibilityIdentifier("trip-destination-menu")
     }
 
