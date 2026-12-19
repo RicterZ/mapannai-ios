@@ -91,11 +91,33 @@ struct AIPlannerView: View {
                         VStack(alignment: .leading, spacing: 26) {
                             if !configurationReady {
                                 VStack(alignment: .leading, spacing: 12) {
-                                    Text("请先配置 AI API").font(.headline)
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "sparkles")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Text("请先配置 AI API").font(.headline)
+                                    }
                                     Text("在应用设置中填写 API 地址和模型，即可开始聊天。")
                                         .font(.subheadline).foregroundStyle(.secondary)
-                                    Button("前往设置", action: onOpenSettings).accessibilityIdentifier("ai-open-settings")
-                                }.accessibilityIdentifier("ai-configuration-prompt")
+                                    Button(action: onOpenSettings) {
+                                        Text("前往设置")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(Color(uiColor: .systemBackground))
+                                            .padding(.horizontal, 18).padding(.vertical, 10)
+                                            .background(Color(uiColor: .label), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.top, 4)
+                                    .accessibilityIdentifier("ai-open-settings")
+                                }
+                                .padding(18)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                }
+                                .accessibilityIdentifier("ai-configuration-prompt")
                             }
                             if !planner.ready {
                                 Text(planner.storageError ?? "正在读取会话…").foregroundStyle(.secondary)
@@ -104,8 +126,18 @@ struct AIPlannerView: View {
                                 }
                             }
                             if messages.isEmpty && planner.partial.isEmpty && configurationReady {
-                                Text("从一个目的地，或一个想法开始。")
-                                    .font(.body).foregroundStyle(.secondary).padding(.top, 28)
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .frame(width: 40, height: 40)
+                                        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    Text("从一个目的地，或一个想法开始。")
+                                        .font(.title3.weight(.semibold)).foregroundStyle(.primary)
+                                    Text("我可以帮你查地点、排每日路线，或直接把推荐加入行程。")
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                .padding(.top, 24)
                             }
                             ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
                                 ForEach(planner.conversation?.interactions?.filter { $0.messageIndex == index } ?? []) { record in
@@ -353,8 +385,13 @@ struct AIPlannerView: View {
                     if planner.busy {
                         Image(systemName: "stop.fill").font(.system(size: 11))
                             .foregroundStyle(.white)
-                            .frame(width: 28, height: 28).background(Color.red, in: Circle())
-                    } else { Image(systemName: "paperplane").font(.system(size: 20)).foregroundStyle(.secondary) }
+                            .frame(width: 32, height: 32).background(Color.red, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else {
+                        Image(systemName: "paperplane.fill").font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(canSend ? Color(uiColor: .systemBackground) : Color(uiColor: .tertiaryLabel))
+                            .frame(width: 32, height: 32)
+                            .background(canSend ? Color(uiColor: .label) : Color(uiColor: .quaternarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
                 }.frame(width: 44, height: 52).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(!planner.busy && !canSend)
                 .accessibilityLabel(planner.busy ? "停止回复" : "发送")
@@ -388,14 +425,18 @@ private struct AIToolProcess: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { expanded.toggle() } label: {
                 HStack(spacing: 7) {
+                    Image(systemName: "wrench.and.screwdriver").font(.caption2).foregroundStyle(.tertiary)
                     Text("工具过程 · \(calls.count) 项")
+                    Spacer(minLength: 4)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
-                }.font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }.font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("ai-tool-process-toggle")
                 .accessibilityValue(expanded ? "已展开" : "已收起")
             if expanded {
+            Divider().padding(.horizontal, 12)
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(calls, id: \.id) { call in
                     let result = results.first { $0.role == "tool" && $0.tool_call_id == call.id }
@@ -408,11 +449,17 @@ private struct AIToolProcess: View {
                     }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }.padding(.top, 8)
+            }.padding(.horizontal, 12).padding(.vertical, 10)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 12)
-            .overlay(alignment: .leading) { Rectangle().fill(Color(uiColor: .separator).opacity(0.4)).frame(width: 1) }
-            .accessibilityIdentifier("ai-tool-process")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .accessibilityIdentifier("ai-tool-process")
     }
 }
 

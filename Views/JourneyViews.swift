@@ -15,6 +15,7 @@ struct JourneyDaysContents: View {
     var initialDayID: String? = nil
     var initialDayScrollReady = false
     var archivePhoto: UIImage? = nil
+    var onOpenGuide: (() -> Void)? = nil
     var onArchiveHeaderFrame: (CGRect) -> Void = { _ in }
     private var unscheduledPlaces: [Marker] {
         if store.tripPlacesPreview { return store.previewTripPlaces[trip.id] ?? [] }
@@ -27,8 +28,11 @@ struct JourneyDaysContents: View {
     @State private var landscapeHeaderHeight: CGFloat = 57
     @State private var targetedDayID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showingGuide = false
-    @State private var editing = false
+    private enum ActiveCover: String, Identifiable {
+        case guide, edit
+        var id: String { rawValue }
+    }
+    @State private var activeCover: ActiveCover?
     @State private var deletion: TripDay?
     @State private var pendingInitialDayID: String?
     @State private var initialDayScrollInitialized = false
@@ -47,6 +51,7 @@ struct JourneyDaysContents: View {
                     if let archiveColorIndex {
                         JourneyArchiveCard(trip: trip, colorIndex: archiveColorIndex, number: archiveNumber, photo: archivePhoto)
                             .frame(height: 204)
+                            .allowsHitTesting(false)
                             .opacity(archiveHeaderVisible ? 1 : 0)
                             // The snapshot owns motion; the live header must hand off without a cross-fade.
                             .transaction { transaction in
@@ -62,7 +67,7 @@ struct JourneyDaysContents: View {
                             .zIndex(1)
                     }
                     JourneyGuideMapCard(store: store, trip: trip, markers: store.markers, height: 176) {
-                        showingGuide = true
+                        if let onOpenGuide { onOpenGuide() } else { activeCover = .guide }
                     }
                     .opacity(archiveContentVisible ? 1 : 0)
                     .offset(y: archiveContentVisible || reduceMotion ? 0 : -28)
@@ -82,7 +87,7 @@ struct JourneyDaysContents: View {
                     Button { store.beginDayEditor(trip: trip) } label: { Label("添加一天", systemImage: "plus") }
                         .buttonStyle(JourneyActionStyle(compact: true, primary: true))
                         .disabled(store.saving).accessibilityIdentifier("journey-add-day")
-                    Button { editing = true } label: { Label("编辑旅途", systemImage: "pencil") }
+                    Button { activeCover = .edit } label: { Label("编辑旅途", systemImage: "pencil") }
                         .accessibilityIdentifier("journey-edit-trip")
                 }.listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
@@ -214,8 +219,14 @@ struct JourneyDaysContents: View {
             })
         }
         }
-            .fullScreenCover(isPresented: $showingGuide) { JourneyGuideView(store: store, trip: trip, markers: store.markers) }
-            .fullScreenCover(isPresented: $editing) { TripEditorView(store: store, trip: trip).presentationDragIndicator(.visible) }
+            .fullScreenCover(item: $activeCover) { cover in
+                switch cover {
+                case .guide:
+                    JourneyGuideView(store: store, trip: trip, markers: store.markers)
+                case .edit:
+                    TripEditorView(store: store, trip: trip).presentationDragIndicator(.visible)
+                }
+            }
             .sheet(item: Binding(get: { archiveColorIndex != nil && store.dayEditorDraft?.tripID == trip.id ? store.dayEditorDraft : nil },
                 set: { if $0 == nil, archiveColorIndex != nil, store.dayEditorDraft?.tripID == trip.id { store.dayEditorDraft = nil } })) { draft in
                 JourneyDayEditor(store: store, draft: draft)
@@ -243,7 +254,7 @@ struct JourneyDaysContents: View {
                                 })
                         }
                         JourneyGuideMapCard(store: store, trip: trip, markers: store.markers, height: 204) {
-                            showingGuide = true
+                            if let onOpenGuide { onOpenGuide() } else { activeCover = .guide }
                         }
                         ViewThatFits(in: .horizontal) {
                             landscapeActions
@@ -346,7 +357,7 @@ struct JourneyDaysContents: View {
     }
 
     @ViewBuilder private var landscapeActionButtons: some View {
-        Button { editing = true } label: { Label("编辑旅途", systemImage: "pencil") }
+        Button { activeCover = .edit } label: { Label("编辑旅途", systemImage: "pencil") }
             .accessibilityIdentifier("journey-edit-trip")
         Button { store.beginDayEditor(trip: trip) } label: { Label("添加一天", systemImage: "plus") }
             .disabled(store.saving).accessibilityIdentifier("journey-add-day")
@@ -447,8 +458,7 @@ struct JourneyArchiveView: View {
     @State private var chatEntryFrame = CGRect.zero
     @State private var transferHeading: ArchiveTransferHeading?
     @State private var initialDayID: String?
-    @State private var creating = false
-    @State private var editing: Trip?
+    @State private var activeCover: ArchiveCover?
     @State private var sharing: Trip?
     @State private var deleting: Trip?
     @State private var independentDetail: Marker?
@@ -459,6 +469,7 @@ struct JourneyArchiveView: View {
     @State private var yearViewportSize = CGSize.zero
     @State private var yearScreenTop: CGFloat = 0
     @State private var ipadArchiveActive = false
+    @State private var ipadLandscapeWalletActive = false
     @State private var ipadFocusedTripID: String?
     @State private var ipadStageTripID: String?
     @State private var recallScrollX: CGFloat = 0
@@ -492,11 +503,44 @@ struct JourneyArchiveView: View {
         JourneyArchiveOrdering.yearGroups(trips, today: Date.now.dayString)
     }
 
+    private enum ArchiveCover: Identifiable {
+        case create
+        case edit(Trip)
+        case guide(Trip)
+        case recoverEdit(TripSaveDraft)
+        case recoverCreate(TripSaveDraft)
+        var id: String {
+            switch self {
+            case .create: "create"
+            case .edit(let trip): "edit-\(trip.id)"
+            case .guide(let trip): "guide-\(trip.id)"
+            case .recoverEdit(let draft): "recover-edit-\(draft.id)"
+            case .recoverCreate(let draft): "recover-create-\(draft.id)"
+            }
+        }
+    }
+
     var body: some View {
         GeometryReader { geometry in
             archiveStage(geometry: geometry)
         }
         .onGeometryChange(for: Bool.self) { usesIPadArchive($0.size) } action: { ipadArchiveActive = $0 }
+        .onGeometryChange(for: Bool.self) { usesIPadArchive($0.size) && $0.size.width > $0.size.height && $0.size.width >= 960 } action: { landscapeWallet in
+            ipadLandscapeWalletActive = landscapeWallet
+            if landscapeWallet, let currentOpened = openedID {
+                ipadFocusedTripID = currentOpened
+                ipadStageTripID = currentOpened
+                var transaction = Transaction(); transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    openedID = nil
+                    detailVisible = false
+                    cardInList = false
+                    transitionStarted = false
+                    closing = false
+                    slotViewportHeight = nil
+                }
+            }
+        }
         .overlay(alignment: .bottomTrailing) { createFloatingButton }
         .background { Theme.archiveCanvas.ignoresSafeArea() }
         .navigationTitle("")
@@ -538,15 +582,27 @@ struct JourneyArchiveView: View {
                 }
             })
         }
-        .fullScreenCover(isPresented: $creating) { TripEditorView(store: store, trip: nil) }
         .sheet(item: $sharing) { JourneyShareView(trip: $0, markers: store.markers) }
-        .fullScreenCover(item: $editing) { TripEditorView(store: store, trip: $0) }
         .sheet(item: $deleting) { TripDeletionView(store: store, trip: $0) }
-        .fullScreenCover(item: Binding(get: { mapVisible || store.tripSaveRecovery?.trip == nil ? nil : store.tripSaveRecovery }, set: { if !mapVisible { store.tripSaveRecovery = $0 } })) { draft in
-            TripEditorView(store: store, trip: draft.trip, initial: draft)
+        .onChange(of: store.tripSaveRecovery?.id) { _, _ in
+            guard !mapVisible, activeCover == nil, let draft = store.tripSaveRecovery else { return }
+            activeCover = draft.trip != nil ? .recoverEdit(draft) : .recoverCreate(draft)
         }
-        .fullScreenCover(item: Binding(get: { !mapVisible && store.tripSaveRecovery?.trip == nil ? store.tripSaveRecovery : nil }, set: { if !mapVisible { store.tripSaveRecovery = $0 } })) { draft in
-            TripCreationView(store: store, initial: draft)
+        .fullScreenCover(item: $activeCover, onDismiss: {
+            if !mapVisible, store.tripSaveRecovery != nil { store.tripSaveRecovery = nil }
+        }) { cover in
+            switch cover {
+            case .create:
+                TripEditorView(store: store, trip: nil)
+            case .edit(let trip):
+                TripEditorView(store: store, trip: trip)
+            case .guide(let trip):
+                JourneyGuideView(store: store, trip: trip, markers: store.markers)
+            case .recoverEdit(let draft):
+                TripEditorView(store: store, trip: draft.trip, initial: draft)
+            case .recoverCreate(let draft):
+                TripCreationView(store: store, initial: draft)
+            }
         }
         .journeyError(store: store, enabled: !mapVisible && store.dayEditorDraft == nil)
     }
@@ -560,7 +616,7 @@ struct JourneyArchiveView: View {
                     archive(height: slotViewportHeight ?? geometry.size.height)
                 }
             }
-            .opacity(yearMotion == nil && (expandedYear == nil || !yearReady) ? 1 : 0)
+            .opacity(openedID != nil && cardInList && !closing ? 0 : (yearMotion == nil && (expandedYear == nil || !yearReady) ? 1 : 0))
             .allowsHitTesting(openedID == nil && expandedYear == nil && yearMotion == nil)
             .disabled(expandedYear != nil || openedID != nil || yearMotion != nil)
             .accessibilityHidden(openedID != nil || expandedYear != nil)
@@ -610,6 +666,7 @@ struct JourneyArchiveView: View {
                     initialDayID: initialDayID,
                     initialDayScrollReady: cardInList && !closing,
                     archivePhoto: coverPhoto(trip) ?? transferCards.first { $0.id == trip.id }?.photo,
+                    onOpenGuide: { activeCover = .guide(trip) },
                     onArchiveHeaderFrame: {
                         let origin = geometry.frame(in: .global).origin
                         headerGeometry.frame = $0.offsetBy(dx: -origin.x, dy: -origin.y)
@@ -621,6 +678,7 @@ struct JourneyArchiveView: View {
                     .modifier(ArchiveDetailScrollEdges())
                     .scrollContentBackground(.hidden)
                     .frame(maxWidth: isPadLandscape ? .infinity : 640).frame(maxWidth: .infinity)
+                    .background(cardInList && !closing ? Theme.archiveCanvas.ignoresSafeArea() : Color.clear.ignoresSafeArea())
                     .allowsHitTesting(detailVisible && !closing)
             )
             .zIndex(Double(openingIndex))
@@ -655,7 +713,7 @@ struct JourneyArchiveView: View {
         let createVisible = (openedID == nil || closing) &&
             (expandedYear == nil || yearMotion?.returning == true)
         if !trips.isEmpty && !ipadArchiveActive {
-            Button { creating = true } label: {
+            Button { activeCover = .create } label: {
                 Image(systemName: "plus").font(.system(size: 22, weight: .medium))
                     .foregroundStyle(Color(uiColor: .systemBackground))
                     .frame(width: 54, height: 54)
@@ -775,7 +833,7 @@ struct JourneyArchiveView: View {
                         }
                         Spacer(minLength: 4)
                         if !trips.isEmpty {
-                            Button { creating = true } label: {
+                            Button { activeCover = .create } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(Color(uiColor: .systemBackground))
@@ -863,13 +921,13 @@ struct JourneyArchiveView: View {
                     JourneyDaysContents(store: store, trip: focused.trip, onSelectDay: { onSelect(focused.trip, $0) },
                         landscapeLayout: false, archiveColorIndex: focused.index, archiveNumber: number(for: focused.trip),
                         archiveHeaderVisible: true, archiveContentVisible: true,
-                        archivePhoto: coverPhoto(focused.trip))
+                        archivePhoto: coverPhoto(focused.trip),
+                        onOpenGuide: { activeCover = .guide(focused.trip) })
                         .id(focused.trip.id)
                         .listStyle(.insetGrouped)
                         .contentMargins(.top, 16, for: .scrollContent)
                         .scrollContentBackground(.hidden)
                         .frame(maxWidth: 700).frame(maxWidth: .infinity)
-                        .transition(.opacity)
                         .accessibilityIdentifier("ipad-wallet-stage")
                     Button { sharing = focused.trip } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -899,7 +957,6 @@ struct JourneyArchiveView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.archiveCanvas)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: focused?.trip.id)
         }
     }
 
@@ -931,12 +988,12 @@ struct JourneyArchiveView: View {
         .buttonStyle(ArchiveCardButtonStyle())
         .contentShape(RoundedRectangle(cornerRadius: 26))
         .contextMenu {
-            Button("编辑旅途", systemImage: "pencil") { editing = trip }
+            Button("编辑旅途", systemImage: "pencil") { activeCover = .edit(trip) }
             DestructiveMenuButton(title: "删除旅途", systemImage: "trash") { deleting = trip }
         }
         .accessibilityIdentifier("archive-trip-\(trip.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityAction(named: "编辑旅途") { editing = trip }
+        .accessibilityAction(named: "编辑旅途") { activeCover = .edit(trip) }
         .accessibilityAction(named: "删除旅途") { deleting = trip }
     }
 
@@ -948,7 +1005,7 @@ struct JourneyArchiveView: View {
         let rightYears = recallYears.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
         return ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                ArchiveHeading(onOpenSettings: onOpenSettings, onCreateTrip: trips.isEmpty ? nil : { creating = true })
+                ArchiveHeading(onOpenSettings: onOpenSettings, onCreateTrip: trips.isEmpty ? nil : { activeCover = .create })
                     .background(GeometryReader { proxy in
                         Color.clear.preference(key: ArchiveHeadingFrame.self,
                             value: proxy.frame(in: .named("journey-archive")))
@@ -1124,11 +1181,11 @@ struct JourneyArchiveView: View {
         })
         .opacity(openedID == nil || !transitionStarted ? 1 : 0)
         .contextMenu {
-            Button("编辑旅途", systemImage: "pencil") { editing = trip }
+            Button("编辑旅途", systemImage: "pencil") { activeCover = .edit(trip) }
             DestructiveMenuButton(title: "删除旅途", systemImage: "trash") { deleting = trip }
         }
         .accessibilityIdentifier("archive-trip-\(trip.id)")
-        .accessibilityAction(named: "编辑旅途") { editing = trip }
+        .accessibilityAction(named: "编辑旅途") { activeCover = .edit(trip) }
         .accessibilityAction(named: "删除旅途") { deleting = trip }
     }
 
@@ -1148,7 +1205,7 @@ struct JourneyArchiveView: View {
                         .accessibilityIdentifier("empty-archive-card-\(index)")
                 }
             }.frame(height: 240).allowsHitTesting(false)
-            Button { creating = true } label: {
+            Button { activeCover = .create } label: {
                 Label("创建旅途", systemImage: "plus")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: 280, minHeight: 48)
@@ -1270,7 +1327,7 @@ struct JourneyArchiveView: View {
                                     .accessibilityIdentifier("empty-archive-card-\(index)")
                             }
                         }.frame(height: 240).allowsHitTesting(false)
-                        Button { creating = true } label: {
+                        Button { activeCover = .create } label: {
                             Label("创建旅途", systemImage: "plus")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -1336,7 +1393,7 @@ struct JourneyArchiveView: View {
                             ArchiveContextInteraction(preview: JourneyArchiveCard(trip: trip, colorIndex: index, number: number(for: trip), photo: coverPhoto(trip))
                                     .frame(width: min(608, max(1, cardFrames[trip.id]?.width ?? 340)), height: 204),
                                 onOpen: { open(trip, index: index, viewportHeight: height) },
-                                onEdit: { editing = trip }, onDelete: { deleting = trip })
+                                onEdit: { activeCover = .edit(trip) }, onDelete: { deleting = trip })
                                 .clipShape(RoundedRectangle(cornerRadius: 26))
                                 .accessibilityHidden(true)
                         }
@@ -1351,7 +1408,7 @@ struct JourneyArchiveView: View {
                         .zIndex(Double(index))
                         .accessibilityIdentifier("archive-trip-\(trip.id)")
                         .accessibilityHint(isTop ? "置顶旅途，打开旅行详情" : "打开旅行详情")
-                        .accessibilityAction(named: "编辑旅途") { editing = trip }
+                        .accessibilityAction(named: "编辑旅途") { activeCover = .edit(trip) }
                         .accessibilityAction(named: "删除旅途") { deleting = trip }
                         .padding(.bottom, isTop && index + 1 < trips.count
                             ? (beforeStorage ? 0 : 24) : 0)
@@ -1451,11 +1508,11 @@ struct JourneyArchiveView: View {
                         })
                         .contentShape(RoundedRectangle(cornerRadius: 26))
                         .contextMenu {
-                            Button("编辑旅途", systemImage: "pencil") { editing = trip }
+                            Button("编辑旅途", systemImage: "pencil") { activeCover = .edit(trip) }
                             Button("删除旅途", systemImage: "trash", role: .destructive) { deleting = trip }
                         }
                         .accessibilityIdentifier("archive-trip-\(trip.id)")
-                        .accessibilityAction(named: "编辑旅途") { editing = trip }
+                        .accessibilityAction(named: "编辑旅途") { activeCover = .edit(trip) }
                         .accessibilityAction(named: "删除旅途") { deleting = trip }
                     }
                 }
@@ -2080,6 +2137,7 @@ private struct JourneyArchiveCard: View {
                     if let photo {
                         Image(uiImage: photo).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
                             .saturation(0.76)
                         LinearGradient(stops: [
                             .init(color: base, location: 0),
@@ -2095,14 +2153,23 @@ private struct JourneyArchiveCard: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .shadow(color: showsShadow ? .black.opacity(colorScheme == .dark ? 0.32 : 0.12) : .clear,
-                        radius: showsShadow ? 12 : 0, y: showsShadow ? 4 : 0)
+            }
+            .allowsHitTesting(false)
+        }
+        .background {
+            if showsShadow {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color(uiColor: .systemBackground))
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.12), radius: 12, y: 4)
+                    .allowsHitTesting(false)
             }
         }
         .overlay {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.30 : 0.24), lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

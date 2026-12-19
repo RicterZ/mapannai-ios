@@ -35,7 +35,7 @@ final class JourneyGuideUITests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["今年的活动"].waitForExistence(timeout: 5))
         close.tap()
-        XCTAssertTrue(app.buttons["guide-scope-menu"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
         marker.tap()
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         close.tap()
@@ -43,7 +43,7 @@ final class JourneyGuideUITests: XCTestCase {
         let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
         XCTAssertFalse(close.exists, "Dragging from a marker must not open details")
-        XCTAssertTrue(app.buttons["guide-scope-menu"].exists)
+        XCTAssertTrue(app.buttons["guide-close"].exists)
     }
     @MainActor func testGuideUsesInteractiveMapInsteadOfImage() {
         let app = XCUIApplication()
@@ -51,15 +51,66 @@ final class JourneyGuideUITests: XCTestCase {
         app.launch()
         let map = app.maps.firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: 10))
-        app.buttons["guide-scope-menu"].tap()
-        let day = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第2天")).firstMatch
-        XCTAssertTrue(day.waitForExistence(timeout: 3)); day.tap()
-        XCTAssertTrue(app.buttons["guide-scope-menu"].label.contains("第2天"))
+        let day = app.buttons["guide-day-filter-day-2"]
+        XCTAssertTrue(day.waitForExistence(timeout: 5)); day.tap()
+        XCTAssertTrue(day.isSelected)
         XCTAssertTrue(app.maps.firstMatch.exists)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "全程导览 · 原生地图缩放拖动"
         attachment.lifetime = .keepAlways
         add(attachment)
         try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/mapannai-guide-day-verified.png"))
+    }
+
+    @MainActor func testIPadGuideOpensAfterSwitchingTrips() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad guide verification")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--archive-preview", "--three-archive-preview", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+
+        // 1. Landscape: open guide initially, then switch trips multiple times and open guide each time.
+        let guide = app.buttons["journey-guide"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 8), "Initial guide card missing in landscape")
+        guide.tap()
+        let closeGuide = app.buttons["guide-close"].firstMatch
+        XCTAssertTrue(closeGuide.waitForExistence(timeout: 5), "Guide did not open on initial tap")
+        closeGuide.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+
+        let railTrips = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "archive-trip-"))
+        let count = min(3, railTrips.count)
+        XCTAssertGreaterThanOrEqual(count, 2, "Need at least 2 trips to switch")
+        for round in 0..<4 {
+            let target = railTrips.element(boundBy: round % count)
+            XCTAssertTrue(target.waitForExistence(timeout: 5))
+            target.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+            let currentGuide = app.buttons["journey-guide"].firstMatch
+            XCTAssertTrue(currentGuide.waitForExistence(timeout: 5), "Guide card missing after switch \(round)")
+            currentGuide.tap()
+            XCTAssertTrue(closeGuide.waitForExistence(timeout: 5), "Guide did not open after landscape switch \(round)")
+            closeGuide.tap()
+        }
+
+        // 2. Portrait: open a trip, tap guide, close, open another trip, tap guide.
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        let portraitTrips = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "archive-trip-"))
+        for round in 0..<2 {
+            let target = portraitTrips.element(boundBy: round % min(2, portraitTrips.count))
+            XCTAssertTrue(target.waitForExistence(timeout: 5), "Portrait trip \(round) missing")
+            target.tap()
+            let detailClose = app.buttons["archive-detail-close"].firstMatch
+            XCTAssertTrue(detailClose.waitForExistence(timeout: 5), "Portrait detail did not open on round \(round)")
+            let currentGuide = app.buttons["journey-guide"].firstMatch
+            XCTAssertTrue(currentGuide.waitForExistence(timeout: 5), "Portrait guide card missing on round \(round)")
+            currentGuide.tap()
+            XCTAssertTrue(closeGuide.waitForExistence(timeout: 5), "Portrait guide did not open on round \(round)")
+            closeGuide.tap()
+            XCTAssertTrue(detailClose.waitForExistence(timeout: 5))
+            detailClose.tap()
+        }
     }
 }

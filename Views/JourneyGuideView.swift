@@ -7,6 +7,9 @@ struct JourneyGuideView: View {
     let trip: Trip
     let markers: [Marker]
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var scopeNamespace
     @State private var routes: [DisplayRoute]?
     @State private var selectedDayID: String?
     @State private var error: String?
@@ -28,6 +31,7 @@ struct JourneyGuideView: View {
                     JourneyGuideMap(trip: scopeTrip, markers: markers,
                         routes: routes.filter { selectedDayID == nil || $0.dayID == selectedDayID },
                         dayNumbers: Dictionary(uniqueKeysWithValues: days.enumerated().map { ($0.element.id, $0.offset + 1) }),
+                        hasBottomStrip: days.count > 1,
                         onSelect: { selectedMarker = $0 })
                         .id(selectedDayID ?? "whole-trip")
                         .ignoresSafeArea()
@@ -39,38 +43,42 @@ struct JourneyGuideView: View {
             .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .top) {
                 GeometryReader { geometry in
-                    LinearGradient(stops: [
-                        .init(color: .white.opacity(0.95), location: 0),
-                        .init(color: .white.opacity(0.85), location: 0.45),
-                        .init(color: .white.opacity(0.35), location: 0.75),
-                        .init(color: .clear, location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                    .frame(height: geometry.safeAreaInsets.top + 100)
-                    .ignoresSafeArea(edges: .top)
-                    .allowsHitTesting(false)
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .mask {
+                            LinearGradient(stops: [
+                                .init(color: .black.opacity(0.85), location: 0),
+                                .init(color: .black.opacity(0.50), location: 0.55),
+                                .init(color: .clear, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                        }
+                        .frame(height: geometry.safeAreaInsets.top + 18)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(false)
                 }.allowsHitTesting(false)
             }
-            .overlay(alignment: .top) {
-                HStack(spacing: 0) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 20))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("关闭")
-                    Spacer(minLength: 0)
-                    Menu {
-                        Button("全程导览") { selectedDayID = nil }
-                        ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
-                            Button("第\(index + 1)天 · \(day.date)") { selectedDayID = day.id }
-                        }
-                    } label: {
-                        HStack(spacing: 5) { Text(scopeTitle).font(.headline); Image(systemName: "chevron.down").font(.caption) }
-                            .frame(minHeight: 44)
-                    }.accessibilityIdentifier("guide-scope-menu")
-                    Spacer(minLength: 0)
-                    Color.clear.frame(width: 44, height: 44).allowsHitTesting(false)
+            .overlay(alignment: .topLeading) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .modifier(GuideGlassSurface(shape: Circle()))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(.black).tint(.black)
-                .padding(.horizontal, 16)
+                .buttonStyle(.plain)
+                .padding(.leading, 14)
+                .padding(.top, 4)
+                .accessibilityLabel("关闭")
+                .accessibilityIdentifier("guide-close")
+            }
+            .overlay(alignment: .bottom) {
+                if days.count > 1 {
+                    bottomDayStrip
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                }
             }
             .sheet(item: $selectedMarker) { marker in
                 MarkerDetailView(store: store, marker: marker, usesDayContext: false, noteTripID: trip.id,
@@ -82,6 +90,146 @@ struct JourneyGuideView: View {
                     try Task.checkCancellation(); routes = result
                 } catch is CancellationError {} catch { self.error = "请重新打开后重试。" }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var bottomDayStrip: some View {
+        let overflows = days.count > 4
+        let strip = ScrollView(.horizontal) {
+            HStack(alignment: .center, spacing: 2) {
+                guideFilterChip(
+                    title: "全程",
+                    accessibilityTitle: "全程导览",
+                    identifier: "guide-day-filter-all",
+                    accent: nil,
+                    selected: selectedDayID == nil
+                ) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+                        selectedDayID = nil
+                    }
+                }
+                ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                    guideFilterChip(
+                        title: "D\(index + 1)",
+                        accessibilityTitle: "第\(index + 1)天 · \(day.date)",
+                        identifier: "guide-day-filter-\(day.id)",
+                        accent: Color(uiColor: RouteLineAppearance.color(day.colorIndex ?? index)),
+                        selected: selectedDayID == day.id
+                    ) {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+                            selectedDayID = day.id
+                        }
+                    }
+                }
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, overflows ? 22 : 4)
+            .frame(height: 50, alignment: .center)
+            .background(ScrollViewZeroInset())
+        }
+        .contentMargins(0, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollDisabled(!overflows)
+        .frame(width: overflows ? 290 : nil, height: 50, alignment: .center)
+        .mask {
+            if overflows {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 26)
+                }
+            } else {
+                Color.black
+            }
+        }
+        .fixedSize(horizontal: !overflows, vertical: false)
+        .clipShape(Capsule())
+        .modifier(GuideGlassSurface(shape: Capsule()))
+        .accessibilityIdentifier("guide-day-filter-strip")
+
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer { strip }
+        } else {
+            strip
+        }
+    }
+
+    private func guideFilterChip(
+        title: String,
+        accessibilityTitle: String,
+        identifier: String,
+        accent: Color?,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let accent {
+                    Circle().fill(accent).frame(width: 6, height: 6)
+                }
+                Text(title)
+                    .font(.footnote.weight(selected ? .semibold : .medium))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(selected ? Color(uiColor: .label) : Color(uiColor: .secondaryLabel))
+            .padding(.horizontal, 11)
+            .frame(height: 42)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(Color(uiColor: .label).opacity(colorScheme == .dark ? 0.22 : 0.10))
+                        .matchedGeometryEffect(id: "guide-scope-selection", in: scopeNamespace)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct ScrollViewZeroInset: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {
+        DispatchQueue.main.async {
+            var current = view.superview
+            while let node = current {
+                if let scroll = node as? UIScrollView {
+                    scroll.contentInsetAdjustmentBehavior = .never
+                    scroll.automaticallyAdjustsScrollIndicatorInsets = false
+                    if scroll.contentInset != .zero { scroll.contentInset = .zero }
+                    if scroll.contentOffset.y != 0 { scroll.contentOffset.y = 0 }
+                    break
+                }
+                current = node.superview
+            }
+        }
+    }
+}
+
+private struct GuideGlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var colorScheme
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .overlay {
+                    shape.strokeBorder(Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.32 : 0.22), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 12, y: 4)
         }
     }
 }
@@ -101,36 +249,37 @@ struct JourneyGuideMapCard: View {
     }
 
     var body: some View {
-        Button(action: onOpen) {
-            ZStack {
-                JourneyGuidePreviewMap(trip: trip, markers: markers, routes: routes)
-                    .allowsHitTesting(false)
-                VStack {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 28, height: 28)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay { Circle().strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5) }
-                    }
-                    .padding(12)
+        ZStack {
+            JourneyGuidePreviewMap(trip: trip, markers: markers, routes: routes)
+                .allowsHitTesting(false)
+            VStack {
+                HStack {
                     Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 28, height: 28)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay { Circle().strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5) }
                 }
+                .padding(12)
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .background(Color(uiColor: .secondarySystemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.75)
-            }
-            .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
-            .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .onTapGesture(perform: onOpen)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("全程导览")
         .accessibilityHint("轻点查看可交互的全程路线地图")
         .accessibilityIdentifier("journey-guide")
@@ -326,8 +475,9 @@ private struct JourneyGuideMap: UIViewRepresentable {
     let markers: [Marker]
     let routes: [DisplayRoute]
     let dayNumbers: [String: Int]
+    let hasBottomStrip: Bool
     let onSelect: (Marker) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(trip: trip, markers: markers, routes: routes, dayNumbers: dayNumbers, onSelect: onSelect) }
+    func makeCoordinator() -> Coordinator { Coordinator(trip: trip, markers: markers, routes: routes, dayNumbers: dayNumbers, hasBottomStrip: hasBottomStrip, onSelect: onSelect) }
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
@@ -394,6 +544,7 @@ private struct JourneyGuideMap: UIViewRepresentable {
         let markers: [Marker]
         let routes: [DisplayRoute]
         let dayNumbers: [String: Int]
+        let hasBottomStrip: Bool
         let onSelect: (Marker) -> Void
         var cards: [(Card, UIView)] = []
         var cardHosts: [String: MKAnnotationView] = [:]
@@ -411,8 +562,8 @@ private struct JourneyGuideMap: UIViewRepresentable {
         var layoutTask: Task<Void, Never>?
         var layoutGeneration = UUID()
         var layoutErrorReported = false
-        init(trip: Trip, markers: [Marker], routes: [DisplayRoute], dayNumbers: [String: Int], onSelect: @escaping (Marker) -> Void) {
-            self.trip = trip; self.markers = markers; self.routes = routes; self.dayNumbers = dayNumbers
+        init(trip: Trip, markers: [Marker], routes: [DisplayRoute], dayNumbers: [String: Int], hasBottomStrip: Bool, onSelect: @escaping (Marker) -> Void) {
+            self.trip = trip; self.markers = markers; self.routes = routes; self.dayNumbers = dayNumbers; self.hasBottomStrip = hasBottomStrip
             self.onSelect = onSelect
         }
         func install(_ map: MKMapView) {
@@ -566,7 +717,8 @@ private struct JourneyGuideMap: UIViewRepresentable {
         }
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { project(mapView) }
         private func layoutArea(_ map: MKMapView) -> CGRect {
-            map.bounds.inset(by: UIEdgeInsets(top: max(90, map.safeAreaInsets.top + 56), left: 12, bottom: max(24, map.safeAreaInsets.bottom + 12), right: 12))
+            let bottomReserve: CGFloat = hasBottomStrip ? 74 : 24
+            return map.bounds.inset(by: UIEdgeInsets(top: max(68, map.safeAreaInsets.top + 48), left: 12, bottom: max(bottomReserve, map.safeAreaInsets.bottom + bottomReserve), right: 12))
         }
         private func anchorPoint(_ card: Card, _ map: MKMapView) -> CGPoint {
             var p = map.convert(card.coordinate, toPointTo: map)

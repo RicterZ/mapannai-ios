@@ -76,9 +76,10 @@ struct AIInteractionCard: View {
                 }.disabled(disabled)
                 }
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color(uiColor: .separator).opacity(0.7), lineWidth: 1) }
+            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.24), lineWidth: 0.5) }
+            .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
         }.accessibilityIdentifier("ai-interaction-card")
             .onAppear(perform: restore)
             .onChange(of: record.selection.map { if case .none = $0 { return true }; return false } ?? false) { _, value in
@@ -93,12 +94,12 @@ struct AIInteractionCard: View {
         layout {
                     if input.kind == "ask_choice" {
                         Button("都不选，文字说明") { submit(.none) }
-                            .buttonStyle(.bordered).tint(.primary)
+                            .buttonStyle(JourneyActionStyle(compact: true))
                             .accessibilityIdentifier("ai-interaction-none")
                     }
                     if input.kind == "preview_itinerary" {
                         Button("想调整") { submit(.preview(action: "revise", feedback: feedback)) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(JourneyActionStyle(compact: true))
                     }
                     if horizontal { Spacer(minLength: 0) }
                     Button(planner.interactionSubmitting ? "提交中…" : input.kind == "preview_itinerary" ? "按这个继续" : "确认选择") {
@@ -107,7 +108,7 @@ struct AIInteractionCard: View {
                         case "ask_datetime": submit(datetimeSelection)
                         default: submit(.preview(action: "continue", feedback: feedback))
                         }
-                    }.buttonStyle(.borderedProminent).tint(.primary)
+                    }.buttonStyle(JourneyActionStyle(compact: true, primary: true))
                         .accessibilityIdentifier("ai-interaction-submit")
         }
     }

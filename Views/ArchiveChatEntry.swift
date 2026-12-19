@@ -43,6 +43,7 @@ struct ArchiveChatEntry: View {
                             .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(Color(uiColor: .systemBackground), in: Capsule())
+                            .overlay { Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5) }
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
@@ -76,7 +77,12 @@ struct ArchiveChatEntry: View {
             }
             .padding(.leading, 16).padding(.trailing, input.isEmpty ? 16 : 6)
             .frame(minHeight: inputHeight)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.16), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
             .id("archive-chat-input-area")
             if let recent = planner.busy ? planner.conversation : planner.conversations.first {
                 Divider().padding(.top, 2)
@@ -103,6 +109,11 @@ struct ArchiveChatEntry: View {
         }
         .padding(18)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
     }
 
     private func submit() {
