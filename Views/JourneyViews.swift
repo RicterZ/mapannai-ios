@@ -21,7 +21,7 @@ struct JourneyDaysContents: View {
         let ids = Set(trip.markerIds ?? [])
         return store.markers.filter { ids.contains($0.id) }
     }
-    @State private var nativeDayFrames: [String: CGRect] = [:]
+    @State private var dayFrameStore = NativeDayFrameStore()
     @State private var photoTitles: [String: String] = [:]
     @State private var landscapeAvailableHeight: CGFloat = 500
     @State private var landscapeHeaderHeight: CGFloat = 57
@@ -42,36 +42,41 @@ struct JourneyDaysContents: View {
             landscapeContents(days: days, summaries: summaries)
         } else {
         List {
-            if let archiveColorIndex {
-                Section {
-                    JourneyArchiveCard(trip: trip, colorIndex: archiveColorIndex, number: archiveNumber, photo: archivePhoto)
-                        .frame(height: 204)
-                        .opacity(archiveHeaderVisible ? 1 : 0)
-                        // The snapshot owns motion; the live header must hand off without a cross-fade.
-                        .transaction { transaction in
-                            transaction.animation = nil
-                            transaction.disablesAnimations = true
-                        }
-                        .accessibilityIdentifier("archive-detail-card")
-                        .id("archive-header")
-                        .background(GeometryReader { proxy in
-                            Color.clear.preference(key: ArchiveHeaderFrame.self,
-                                value: proxy.frame(in: .global))
-                        })
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
-            }
-            Group {
             Section {
-                JourneyGuideMapCard(store: store, trip: trip, markers: store.markers, height: 176) {
-                    showingGuide = true
+                VStack(spacing: 14) {
+                    if let archiveColorIndex {
+                        JourneyArchiveCard(trip: trip, colorIndex: archiveColorIndex, number: archiveNumber, photo: archivePhoto)
+                            .frame(height: 204)
+                            .opacity(archiveHeaderVisible ? 1 : 0)
+                            // The snapshot owns motion; the live header must hand off without a cross-fade.
+                            .transaction { transaction in
+                                transaction.animation = nil
+                                transaction.disablesAnimations = true
+                            }
+                            .accessibilityIdentifier("archive-detail-card")
+                            .id("archive-header")
+                            .background(GeometryReader { proxy in
+                                Color.clear.preference(key: ArchiveHeaderFrame.self,
+                                    value: proxy.frame(in: .global))
+                            })
+                            .zIndex(1)
+                    }
+                    JourneyGuideMapCard(store: store, trip: trip, markers: store.markers, height: 176) {
+                        showingGuide = true
+                    }
+                    .opacity(archiveContentVisible ? 1 : 0)
+                    .offset(y: archiveContentVisible || reduceMotion ? 0 : -28)
+                    .animation(reduceMotion ? .linear(duration: 0.15) :
+                        (archiveContentVisible ? .easeOut(duration: 0.28) :
+                            .timingCurve(0.16, 0.86, 0.28, 1, duration: 0.24)), value: archiveContentVisible)
+                    .zIndex(0)
                 }
+                .background(UnclipListCellShadow())
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 2, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
             }
+            Group {
             Section {
                 JourneyActionGroup(compact: true) {
                     Button { store.beginDayEditor(trip: trip) } label: { Label("添加一天", systemImage: "plus") }
@@ -105,9 +110,13 @@ struct JourneyDaysContents: View {
                 } label: {
                     dayRow(day, index: index, summary: summaries[index]) { photoTitles[day.id] = $0 }
                         .contentShape(Rectangle())
-                        .background(GeometryReader { geometry in
-                            Color.clear.preference(key: NativeDayFrames.self, value: [day.id: geometry.frame(in: .global)])
-                        })
+                        .background {
+                            if !unscheduledPlaces.isEmpty {
+                                GeometryReader { geometry in
+                                    Color.clear.preference(key: NativeDayFrames.self, value: [day.id: geometry.frame(in: .global)])
+                                }
+                            }
+                        }
                 }.buttonStyle(.plain).disabled(day.id.hasPrefix("pending-day-"))
                     .accessibilityIdentifier("journey-day-\(day.id)")
                     .accessibilityValue(photoTitles[day.id] ?? "")
@@ -180,7 +189,7 @@ struct JourneyDaysContents: View {
             .background(archiveColorIndex == nil ? Color(uiColor: .systemBackground) : Color.clear)
             .listSectionSpacing(6)
             .onPreferenceChange(NativeDayFrames.self) {
-                nativeDayFrames = $0
+                dayFrameStore.frames = $0
             }
             .onAppear {
                 guard !initialDayScrollInitialized else { return }
@@ -198,7 +207,7 @@ struct JourneyDaysContents: View {
                 pendingInitialDayID = nil
             })
             .sensoryFeedback(.selection, trigger: targetedDayID) { _, newValue in newValue != nil }
-            .background(NativePlaceListDrop(frames: nativeDayFrames, prefix: "trip-place/" + trip.id + "/", onTarget: { targetedDayID = $0 }) { id, dayID in
+            .background(NativePlaceListDrop(frames: { dayFrameStore.frames }, prefix: "trip-place/" + trip.id + "/", onTarget: { targetedDayID = $0 }) { id, dayID in
                 if let day = trip.days.first(where: { $0.id == dayID }) {
                     _ = assignPreviewPlaces(["trip-place/" + trip.id + "/" + id], to: day)
                 }
@@ -393,6 +402,10 @@ struct JourneyDaysContents: View {
 
 }
 
+private final class NativeDayFrameStore {
+    var frames: [String: CGRect] = [:]
+}
+
 private struct NativeDayFrames: PreferenceKey {
     static let defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
@@ -448,7 +461,6 @@ struct JourneyArchiveView: View {
     @State private var ipadArchiveActive = false
     @State private var ipadFocusedTripID: String?
     @State private var ipadStageTripID: String?
-    @State private var detailEdgeDragProgress: CGFloat = 0
     @State private var recallScrollX: CGFloat = 0
     @State private var horizontalPoseStore = ArchiveHorizontalPoseStore()
 
@@ -588,48 +600,31 @@ struct JourneyArchiveView: View {
     private func openedDetailOverlay(trip: Trip, geometry: GeometryProxy) -> some View {
         let isPadLandscape = UIDevice.current.userInterfaceIdiom == .pad && geometry.size.width > geometry.size.height
         return ZStack(alignment: .topLeading) {
-            JourneyDaysContents(store: store, trip: trip, onSelectDay: { onSelect(trip, $0) }, landscapeLayout: isPadLandscape, archiveColorIndex: openingIndex, archiveNumber: number(for: trip),
-                archiveHeaderVisible: cardInList,
-                archiveContentVisible: detailVisible,
-                initialDayID: initialDayID,
-                initialDayScrollReady: cardInList && !closing,
-                archivePhoto: coverPhoto(trip) ?? transferCards.first { $0.id == trip.id }?.photo,
-                onArchiveHeaderFrame: {
-                    let origin = geometry.frame(in: .global).origin
-                    headerGeometry.frame = $0.offsetBy(dx: -origin.x, dy: -origin.y)
-                })
-                .id(trip.id)
-                .listStyle(.insetGrouped)
-                .contentMargins(.top, 16, for: .scrollContent)
-                .scrollClipDisabled()
-                .modifier(ArchiveDetailScrollEdges())
-                .scrollContentBackground(.hidden)
-                .frame(maxWidth: isPadLandscape ? .infinity : 640).frame(maxWidth: .infinity)
-                .allowsHitTesting(detailVisible && !closing)
-                .scaleEffect(1 - detailEdgeDragProgress * 0.04, anchor: .center)
-                .offset(x: detailEdgeDragProgress * 44)
-                .opacity(1 - detailEdgeDragProgress * 0.18)
-                .overlay {
-                    if cardInList && !closing {
-                        ArchiveEdgeSwipeBack(
-                            onProgress: { progress in
-                                detailEdgeDragProgress = progress
-                            },
-                            onCancel: {
-                                withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.05)) {
-                                    detailEdgeDragProgress = 0
-                                }
-                            },
-                            onCommit: {
-                                var transaction = Transaction(); transaction.disablesAnimations = true
-                                withTransaction(transaction) { detailEdgeDragProgress = 0 }
-                                close()
-                            }
-                        )
-                    }
-                }
-                .zIndex(Double(openingIndex))
-                .task(id: trip.id) { await beginTransition(trip) }
+            ArchiveDetailDragShell(
+                enabled: cardInList && !closing,
+                reduceMotion: reduceMotion,
+                onCommit: { close() },
+                content: JourneyDaysContents(store: store, trip: trip, onSelectDay: { onSelect(trip, $0) }, landscapeLayout: isPadLandscape, archiveColorIndex: openingIndex, archiveNumber: number(for: trip),
+                    archiveHeaderVisible: cardInList,
+                    archiveContentVisible: detailVisible,
+                    initialDayID: initialDayID,
+                    initialDayScrollReady: cardInList && !closing,
+                    archivePhoto: coverPhoto(trip) ?? transferCards.first { $0.id == trip.id }?.photo,
+                    onArchiveHeaderFrame: {
+                        let origin = geometry.frame(in: .global).origin
+                        headerGeometry.frame = $0.offsetBy(dx: -origin.x, dy: -origin.y)
+                    })
+                    .id(trip.id)
+                    .listStyle(.insetGrouped)
+                    .contentMargins(.top, 16, for: .scrollContent)
+                    .scrollClipDisabled()
+                    .modifier(ArchiveDetailScrollEdges())
+                    .scrollContentBackground(.hidden)
+                    .frame(maxWidth: isPadLandscape ? .infinity : 640).frame(maxWidth: .infinity)
+                    .allowsHitTesting(detailVisible && !closing)
+            )
+            .zIndex(Double(openingIndex))
+            .task(id: trip.id) { await beginTransition(trip) }
             if transitionStarted {
                 ArchiveCardTransition(heading: transferHeading, separatorFrame: transferSeparatorFrame, cards: transferCards, dividers: transferDividers, selectedID: trip.id,
                     destination: destinationFrame, height: slotViewportHeight ?? geometry.size.height, width: geometry.size.width,
@@ -2098,15 +2093,40 @@ private struct JourneyArchiveCard: View {
                             .init(color: base.opacity(0.82), location: 1)
                         ], startPoint: .top, endPoint: .bottom)
                     }
-                }.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .shadow(color: showsShadow ? .black.opacity(colorScheme == .dark ? 0.32 : 0.12) : .clear,
+                        radius: showsShadow ? 12 : 0, y: showsShadow ? 4 : 0)
             }
         }
         .overlay {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.28 : 0.18), lineWidth: 0.5)
+                .strokeBorder(Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.30 : 0.24), lineWidth: 0.75)
         }
-        .shadow(color: showsShadow ? .black.opacity(colorScheme == .dark ? 0.28 : 0.08) : .clear, radius: showsShadow ? 14 : 0, y: showsShadow ? 5 : 0)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Allows elevated cards inside insetGrouped Lists to cast their drop shadow outside cell bounds.
+private struct UnclipListCellShadow: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {
+        DispatchQueue.main.async {
+            var current: UIView? = view.superview
+            while let node = current {
+                node.clipsToBounds = false
+                node.layer.masksToBounds = false
+                if node is UICollectionViewCell || node is UITableViewCell {
+                    break
+                }
+                current = node.superview
+            }
+        }
     }
 }
 
@@ -2178,21 +2198,34 @@ private struct ArchiveCardTransition: UIViewRepresentable {
             if card.id == selectedID {
                 let host = UIView(frame: CGRect(x: card.frame.minX, y: card.frame.minY, width: card.frame.width, height: cardHeight))
                 host.backgroundColor = .clear
-                host.clipsToBounds = true
-                host.layer.cornerRadius = 26
-                host.layer.cornerCurve = .continuous
+                host.clipsToBounds = false
+                host.layer.shadowColor = UIColor.black.cgColor
+                host.layer.shadowOpacity = colorScheme == .dark ? 0.32 : 0.12
+                host.layer.shadowRadius = 12
+                host.layer.shadowOffset = CGSize(width: 0, height: 4)
+                if abs(destination.width - card.frame.width) <= 1 && abs(destination.height - cardHeight) <= 1 {
+                    host.layer.shadowPath = UIBezierPath(roundedRect: host.bounds, cornerRadius: 26).cgPath
+                }
+                let clipView = UIView(frame: host.bounds)
+                clipView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                clipView.backgroundColor = .clear
+                clipView.clipsToBounds = true
+                clipView.layer.cornerRadius = 26
+                clipView.layer.cornerCurve = .continuous
                 let sourceView = UIImageView(image: image)
                 sourceView.frame = CGRect(origin: .zero, size: CGSize(width: card.frame.width, height: cardHeight))
-                host.addSubview(sourceView)
+                clipView.addSubview(sourceView)
+                host.addSubview(clipView)
+                context.coordinator.selectedClipView = clipView
                 context.coordinator.selectedSourceView = sourceView
                 view = host
             } else {
                 let imageView = UIImageView(image: image)
                 imageView.frame = CGRect(x: card.frame.minX, y: card.frame.minY, width: card.frame.width, height: cardHeight)
                 imageView.layer.shadowColor = UIColor.black.cgColor
-                imageView.layer.shadowOpacity = colorScheme == .dark ? 0.28 : 0.08
-                imageView.layer.shadowRadius = 14
-                imageView.layer.shadowOffset = CGSize(width: 0, height: 5)
+                imageView.layer.shadowOpacity = colorScheme == .dark ? 0.32 : 0.12
+                imageView.layer.shadowRadius = 12
+                imageView.layer.shadowOffset = CGSize(width: 0, height: 4)
                 imageView.layer.shadowPath = UIBezierPath(roundedRect: imageView.bounds, cornerRadius: 26).cgPath
                 view = imageView
             }
@@ -2291,7 +2324,7 @@ private struct ArchiveCardTransition: UIViewRepresentable {
             if let destImage = renderer.uiImage {
                 let destView = UIImageView(image: destImage)
                 destView.frame = CGRect(origin: .zero, size: destination.size)
-                selected.insertSubview(destView, belowSubview: sourceView)
+                (coordinator.selectedClipView ?? selected).insertSubview(destView, belowSubview: sourceView)
                 coordinator.selectedDestinationView = destView
             }
         }
@@ -2393,6 +2426,7 @@ private struct ArchiveCardTransition: UIViewRepresentable {
         var dividerPlanes: [Int: UIView] = [:]
         var views: [String: UIView] = [:]
         var dividerViews: [Int: UIImageView] = [:]
+        var selectedClipView: UIView?
         var selectedSourceView: UIImageView?
         var selectedDestinationView: UIImageView?
         var slotBounds = CGRect.zero
@@ -2678,6 +2712,41 @@ private struct HorizontalArchiveTransform: ViewModifier {
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("horizontal-archive")).midX } action: { midX = $0 }
             })
+    }
+}
+
+/// Isolates edge-swipe drag state so dragging never re-evaluates JourneyArchiveView or JourneyDaysContents.
+private struct ArchiveDetailDragShell<Content: View>: View {
+    let enabled: Bool
+    let reduceMotion: Bool
+    let onCommit: () -> Void
+    let content: Content
+    @State private var dragProgress: CGFloat = 0
+
+    var body: some View {
+        content
+            .scaleEffect(1 - dragProgress * 0.04, anchor: .center)
+            .offset(x: dragProgress * 44)
+            .opacity(1 - dragProgress * 0.18)
+            .overlay {
+                if enabled {
+                    ArchiveEdgeSwipeBack(
+                        onProgress: { progress in
+                            dragProgress = progress
+                        },
+                        onCancel: {
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.05)) {
+                                dragProgress = 0
+                            }
+                        },
+                        onCommit: {
+                            var transaction = Transaction(); transaction.disablesAnimations = true
+                            withTransaction(transaction) { dragProgress = 0 }
+                            onCommit()
+                        }
+                    )
+                }
+            }
     }
 }
 

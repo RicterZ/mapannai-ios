@@ -1302,7 +1302,7 @@ final class NativePlaceItemProvider: NSItemProvider {
 
 /// Attach UIKit drop handling to the native list, whose SwiftUI rows are reused.
 struct NativePlaceListDrop: UIViewRepresentable {
-    let frames: [String: CGRect]
+    let frames: () -> [String: CGRect]
     let prefix: String
     var onTarget: (String?) -> Void = { _ in }
     let accept: (String, String) -> Void
@@ -1352,7 +1352,7 @@ struct NativePlaceListDrop: UIViewRepresentable {
         func target(_ session: UIDropSession) -> String? {
             guard let window = host?.window else { return nil }
             let point = session.location(in: window)
-            return parent.frames.first { $0.value.contains(point) }?.key
+            return parent.frames().first { $0.value.contains(point) }?.key
         }
         private func canHandle(_ session: UIDropSession) -> Bool {
             session.localDragSession != nil && session.canLoadObjects(ofClass: NSString.self)

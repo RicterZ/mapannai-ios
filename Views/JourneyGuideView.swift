@@ -144,155 +144,179 @@ struct JourneyGuideMapCard: View {
     }
 }
 
-private struct JourneyGuidePreviewMap: UIViewRepresentable {
+private enum JourneyGuidePreviewSnapshotCache {
+    static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 24
+        return cache
+    }()
+}
+
+/// Renders a static map snapshot with routes and pins so scrolling and edge-swiping never composite a live MKMapView.
+private struct JourneyGuidePreviewMap: View {
     let trip: Trip
     let markers: [Marker]
     let routes: [DisplayRoute]
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+    @State private var containerSize = CGSize.zero
+    @State private var snapshotImage: UIImage?
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
-        map.delegate = context.coordinator
-        map.isScrollEnabled = false
-        map.isZoomEnabled = false
-        map.isRotateEnabled = false
-        map.isPitchEnabled = false
-        map.isUserInteractionEnabled = false
-        map.showsCompass = false
-        map.showsScale = false
-        map.pointOfInterestFilter = .excludingAll
-        context.coordinator.apply(trip: trip, markers: markers, routes: routes, to: map)
-        return map
+    private var cacheKey: String {
+        let routeSig = routes.map { "\($0.id):\($0.points.count)" }.joined(separator: ",")
+        let placeSig = trip.referencedMarkerIDs.sorted().joined(separator: ",")
+        let scheme = colorScheme == .dark ? "dark" : "light"
+        return "\(trip.id)|\(placeSig)|\(routeSig)|\(Int(containerSize.width))x\(Int(containerSize.height))|\(scheme)"
     }
 
-    func updateUIView(_ map: MKMapView, context: Context) {
-        context.coordinator.apply(trip: trip, markers: markers, routes: routes, to: map)
-    }
-
-    static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) {
-        map.delegate = nil
-    }
-
-    final class PreviewLine: MKPolyline { var color = UIColor.systemBlue }
-    final class PreviewPin: NSObject, MKAnnotation {
-        let coordinate: CLLocationCoordinate2D
-        let color: UIColor
-        init(coordinate: CLLocationCoordinate2D, color: UIColor) {
-            self.coordinate = coordinate; self.color = color
-        }
-    }
-
-    @MainActor final class Coordinator: NSObject, MKMapViewDelegate {
-        private var lastSignature = ""
-
-        func apply(trip: Trip, markers: [Marker], routes: [DisplayRoute], to map: MKMapView) {
-            let days = trip.days.sorted { ($0.date, $0.id) < ($1.date, $0.id) }
-            let routeSig = routes.map { "\($0.id):\($0.points.count)" }.joined(separator: ",")
-            let placeSig = trip.referencedMarkerIDs.sorted().joined(separator: ",")
-            let sig = "\(trip.id)|\(placeSig)|\(routeSig)|\(Int(map.bounds.width))x\(Int(map.bounds.height))"
-            guard sig != lastSignature else { return }
-            lastSignature = sig
-
-            map.removeOverlays(map.overlays)
-            map.removeAnnotations(map.annotations)
-
-            let lookup = Dictionary(markers.filter(\.coordinates.isValid).map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-            var pinColors: [String: UIColor] = [:]
-            for (index, day) in days.enumerated() {
-                let color = RouteLineAppearance.color(day.colorIndex ?? index)
-                for id in day.markerIds + day.chains.flatMap({ $0 }) where pinColors[id] == nil {
-                    pinColors[id] = color
+    var body: some View {
+        let cached = JourneyGuidePreviewSnapshotCache.images.object(forKey: cacheKey as NSString)
+        Color(uiColor: .secondarySystemBackground)
+            .overlay {
+                if let image = snapshotImage ?? cached {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
                 }
             }
-            let referencedIDs = trip.referencedMarkerIDs
-            let places = referencedIDs.compactMap { lookup[$0] }
-
-            var fit = MKMapRect.null
-            var annotations: [PreviewPin] = []
-            for place in places {
-                let gcj = Coordinates.gcj(place.coordinates)
-                let coord = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
-                annotations.append(PreviewPin(coordinate: coord, color: pinColors[place.id] ?? UIColor.label))
-                let pt = MKMapPoint(coord)
-                fit = fit.union(MKMapRect(x: pt.x, y: pt.y, width: 1, height: 1))
+            .onGeometryChange(for: CGSize.self) { proxy in
+                CGSize(width: proxy.size.width.rounded(), height: proxy.size.height.rounded())
+            } action: { newSize in
+                if newSize.width > 1, newSize.height > 1, newSize != containerSize {
+                    containerSize = newSize
+                }
             }
-            map.addAnnotations(annotations)
+            .task(id: cacheKey) {
+                guard containerSize.width > 1, containerSize.height > 1 else { return }
+                let key = cacheKey as NSString
+                if let hit = JourneyGuidePreviewSnapshotCache.images.object(forKey: key) {
+                    snapshotImage = hit
+                    return
+                }
+                if let rendered = await renderSnapshot(size: containerSize, scale: displayScale, dark: colorScheme == .dark) {
+                    guard !Task.isCancelled else { return }
+                    JourneyGuidePreviewSnapshotCache.images.setObject(rendered, forKey: key)
+                    snapshotImage = rendered
+                }
+            }
+    }
 
-            if !routes.isEmpty {
-                for route in routes {
-                    var points = route.points.filter(\.isValid).map { point -> CLLocationCoordinate2D in
+    @MainActor
+    private func renderSnapshot(size: CGSize, scale: CGFloat, dark: Bool) async -> UIImage? {
+        let days = trip.days.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        let lookup = Dictionary(markers.filter(\.coordinates.isValid).map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        var pinColors: [String: UIColor] = [:]
+        for (index, day) in days.enumerated() {
+            let color = RouteLineAppearance.color(day.colorIndex ?? index)
+            for id in day.markerIds + day.chains.flatMap({ $0 }) where pinColors[id] == nil {
+                pinColors[id] = color
+            }
+        }
+        let places = trip.referencedMarkerIDs.compactMap { lookup[$0] }
+        var fit = MKMapRect.null
+        var pins: [(coordinate: CLLocationCoordinate2D, color: UIColor)] = []
+        for place in places {
+            let gcj = Coordinates.gcj(place.coordinates)
+            let coord = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+            pins.append((coord, pinColors[place.id] ?? UIColor.label))
+            let pt = MKMapPoint(coord)
+            fit = fit.union(MKMapRect(x: pt.x, y: pt.y, width: 1, height: 1))
+        }
+
+        var polylines: [(coordinates: [CLLocationCoordinate2D], color: UIColor)] = []
+        if !routes.isEmpty {
+            for route in routes {
+                let coords = route.points.filter(\.isValid).map { point -> CLLocationCoordinate2D in
+                    let gcj = Coordinates.gcj(point)
+                    return CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+                }
+                guard coords.count > 1 else { continue }
+                polylines.append((coords, RouteLineAppearance.color(route.colorIndex)))
+                for coord in coords {
+                    let pt = MKMapPoint(coord)
+                    fit = fit.union(MKMapRect(x: pt.x, y: pt.y, width: 1, height: 1))
+                }
+            }
+        } else {
+            for (index, day) in days.enumerated() {
+                let color = RouteLineAppearance.color(day.colorIndex ?? index)
+                for chain in day.chains {
+                    let coords = chain.compactMap { lookup[$0]?.coordinates }.map { point -> CLLocationCoordinate2D in
                         let gcj = Coordinates.gcj(point)
                         return CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
                     }
-                    guard points.count > 1 else { continue }
-                    let line = PreviewLine(coordinates: &points, count: points.count)
-                    line.color = RouteLineAppearance.color(route.colorIndex)
-                    map.addOverlay(line)
-                    fit = fit.union(line.boundingMapRect)
-                }
-            } else {
-                // Immediate fallback polylines before async planned routes resolve.
-                for (index, day) in days.enumerated() {
-                    let color = RouteLineAppearance.color(day.colorIndex ?? index)
-                    for chain in day.chains {
-                        var points = chain.compactMap { lookup[$0]?.coordinates }.map { point -> CLLocationCoordinate2D in
-                            let gcj = Coordinates.gcj(point)
-                            return CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
-                        }
-                        guard points.count > 1 else { continue }
-                        let line = PreviewLine(coordinates: &points, count: points.count)
-                        line.color = color
-                        map.addOverlay(line)
-                        fit = fit.union(line.boundingMapRect)
-                    }
+                    guard coords.count > 1 else { continue }
+                    polylines.append((coords, color))
                 }
             }
+        }
 
-            if !fit.isNull {
-                if places.count == 1 && routes.isEmpty, let only = places.first {
-                    let gcj = Coordinates.gcj(only.coordinates)
-                    let center = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
-                    map.setRegion(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016)), animated: false)
-                } else {
-                    let padding = UIEdgeInsets(top: 26, left: 26, bottom: 44, right: 26)
-                    let fitted = map.mapRectThatFits(fit, edgePadding: padding)
-                    map.setVisibleMapRect(fitted, animated: false)
-                }
-            } else if let destination = trip.destinations?.first(where: { $0.isValid }) ?? (trip.destination?.isValid == true ? trip.destination : nil) {
-                let gcj = Coordinates.gcj(Coordinate(latitude: destination.latitude, longitude: destination.longitude))
+        let options = MKMapSnapshotter.Options()
+        options.size = size
+        options.scale = scale
+        options.pointOfInterestFilter = .excludingAll
+        options.traitCollection = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+
+        if !fit.isNull {
+            if places.count == 1 && routes.isEmpty, let only = places.first {
+                let gcj = Coordinates.gcj(only.coordinates)
                 let center = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
-                map.setRegion(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.18, longitudeDelta: 0.18)), animated: false)
+                options.region = MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.016, longitudeDelta: 0.016))
+            } else {
+                let padX = max(fit.size.width * 0.28, 1200)
+                let padY = max(fit.size.height * 0.34, 1200)
+                let padded = fit.insetBy(dx: -padX, dy: -padY)
+                options.mapRect = padded
             }
+        } else if let destination = trip.destinations?.first(where: { $0.isValid }) ?? (trip.destination?.isValid == true ? trip.destination : nil) {
+            let gcj = Coordinates.gcj(Coordinate(latitude: destination.latitude, longitude: destination.longitude))
+            let center = CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+            options.region = MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.18, longitudeDelta: 0.18))
         }
 
-        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            guard let line = overlay as? PreviewLine else { return MKOverlayRenderer(overlay: overlay) }
-            let renderer = MKPolylineRenderer(polyline: line)
-            renderer.strokeColor = line.color.withAlphaComponent(0.9)
-            renderer.lineWidth = 3.0
-            renderer.lineCap = .round
-            renderer.lineJoin = .round
-            return renderer
-        }
-
-        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            guard let pin = annotation as? PreviewPin else { return nil }
-            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "guide-preview-dot")
-                ?? MKAnnotationView(annotation: pin, reuseIdentifier: "guide-preview-dot")
-            view.annotation = pin
-            view.isEnabled = false
-            view.canShowCallout = false
-            view.frame = CGRect(x: 0, y: 0, width: 12, height: 12)
-            view.backgroundColor = pin.color
-            view.layer.cornerRadius = 6
-            view.layer.borderColor = UIColor.white.cgColor
-            view.layer.borderWidth = 2
-            view.layer.shadowColor = UIColor.black.cgColor
-            view.layer.shadowOpacity = 0.22
-            view.layer.shadowRadius = 3
-            view.layer.shadowOffset = CGSize(width: 0, height: 1)
-            return view
+        let snapshotter = MKMapSnapshotter(options: options)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                snapshotter.start { snapshot, _ in
+                    guard let snapshot else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = scale
+                    let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                        snapshot.image.draw(at: .zero)
+                        let cg = context.cgContext
+                        cg.setLineCap(.round)
+                        cg.setLineJoin(.round)
+                        cg.setLineWidth(3.0)
+                        for line in polylines {
+                            cg.setStrokeColor(line.color.withAlphaComponent(0.9).cgColor)
+                            cg.beginPath()
+                            for (idx, coord) in line.coordinates.enumerated() {
+                                let pt = snapshot.point(for: coord)
+                                if idx == 0 { cg.move(to: pt) } else { cg.addLine(to: pt) }
+                            }
+                            cg.strokePath()
+                        }
+                        for pin in pins {
+                            let pt = snapshot.point(for: pin.coordinate)
+                            let rect = CGRect(x: pt.x - 6, y: pt.y - 6, width: 12, height: 12)
+                            cg.saveGState()
+                            cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.22).cgColor)
+                            cg.setFillColor(pin.color.cgColor)
+                            cg.fillEllipse(in: rect)
+                            cg.restoreGState()
+                            cg.setStrokeColor(UIColor.white.cgColor)
+                            cg.setLineWidth(2.0)
+                            cg.strokeEllipse(in: rect.insetBy(dx: 1, dy: 1))
+                        }
+                    }
+                    continuation.resume(returning: image)
+                }
+            }
+        } onCancel: {
+            snapshotter.cancel()
         }
     }
 }

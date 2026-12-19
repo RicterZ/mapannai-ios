@@ -61,6 +61,7 @@ struct JourneyWeatherBackground: View {
                 context.fill(hill, with: .color(tint.opacity((layer == 0 ? 0.5 : 0.7) * opacity)))
             }
         }
+        .drawingGroup()
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
