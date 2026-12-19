@@ -21,6 +21,7 @@ struct DayDetailPage: View {
     let onClose: () -> Void
     let onMap: () -> Void
     @State private var editingPlaces = false
+    @State private var newChainRequest: ChainEditRequest?
     @State private var pagingDayID: String?
     @State private var cachedDistances: [String: Double] = [:]
     // Only the date strip observes frame-by-frame progress, not the paged lists.
@@ -35,27 +36,77 @@ struct DayDetailPage: View {
     var body: some View {
         VStack(spacing: 0) {
             if !showsNavigation || sidebarNavigation {
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     DayMapDateStrip(store: store, trip: trip, day: day, identifierPrefix: "day-detail-date-", pagingProgress: pagingProgress)
+                        .opacity(editingPlaces ? 0.42 : 1)
                         .disabled(editingPlaces)
-                    if editingPlaces { DayEditingDoneButton(editing: $editingPlaces) }
-                }.padding(.horizontal, 20).padding(.bottom, 4)
+                    if editingPlaces {
+                        DayEditingDoneButton(editing: $editingPlaces)
+                    } else if store.canEditItinerary {
+                        HStack(spacing: 6) {
+                            Button { store.beginAddingPlace(to: day) } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .frame(width: 32, height: 32)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                    .frame(width: 36, height: 44)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel("添加地点")
+                                .accessibilityIdentifier("day-search-add-place")
+                            Menu {
+                                Button("整理与排序", systemImage: "arrow.up.arrow.down") {
+                                    withAnimation(AppMotion.listMutation(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+                                        editingPlaces = true
+                                    }
+                                }
+                                Button("新建路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                                    newChainRequest = ChainEditRequest(day: day, index: nil, ids: [])
+                                }
+                                Button("编辑当日标题", systemImage: "pencil") {
+                                    store.beginDayEditor(trip: trip, day: day)
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .frame(width: 32, height: 32)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                    .frame(width: 36, height: 44)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel("当日行程操作")
+                                .accessibilityIdentifier("day-top-more")
+                        }
+                    }
+                }.padding(.horizontal, 16).padding(.bottom, 4)
                     .background(Color(uiColor: .systemBackground))
             }
             TabView(selection: selectedDay) {
                 ForEach(days) { date in
-                    DayContentsView(store: store, day: date, cachedDistances: cachedDistances, showsDaySummary: true, showsEditingAction: false, showsEditingDone: false, editingPlaces: $editingPlaces)
-                        .listStyle(.insetGrouped).scrollContentBackground(.hidden)
-                        .ignoresSafeArea(.container, edges: .bottom)
-                        .contentMargins(.top, 8, for: .scrollContent)
-                        .background(Color(uiColor: .systemBackground))
-                        .accessibilityIdentifier("day-detail-page-" + date.id)
-                        .accessibilityHidden(date.id != day.id)
-                        .tag(date.id)
+                    VStack(spacing: 0) {
+                        DayContentsView(store: store, day: date, cachedDistances: cachedDistances, showsDaySummary: true, showsEditingAction: false, showsEditingDone: false, editingPlaces: $editingPlaces)
+                            .listStyle(.plain).scrollContentBackground(.hidden)
+                            .ignoresSafeArea(.container, edges: .bottom)
+                            .background(Color(uiColor: .systemBackground))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .accessibilityIdentifier("day-detail-page-" + date.id)
+                    .accessibilityHidden(date.id != day.id)
+                    .tag(date.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(.container, edges: .bottom)
+            .sheet(item: $newChainRequest) { ChainEditorView(store: store, request: $0) }
+            .sheet(item: Binding(
+                get: { (store.dayMapBrowsing || sidebarNavigation) && store.dayEditorDraft?.tripID == trip.id ? store.dayEditorDraft : nil },
+                set: { if $0 == nil, store.dayEditorDraft?.tripID == trip.id { store.dayEditorDraft = nil } }
+            )) { draft in
+                JourneyDayEditor(store: store, draft: draft)
+            }
             .background(DayPagingInteraction(enabled: !editingPlaces, progress: pagingProgress, dayIndex: days.firstIndex { $0.id == day.id } ?? 0) {
                 guard let id = pagingDayID, id != day.id, !editingPlaces,
                       let next = days.first(where: { $0.id == id }) else { return }
@@ -223,9 +274,15 @@ struct DayEditingDoneButton: View {
         Button {
             withAnimation(AppMotion.listMutation(reduceMotion: reduceMotion)) { editing = false }
         } label: {
-            Image(systemName: "checkmark").font(.system(size: 20, weight: .medium))
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(Color(uiColor: .label)).tint(Color(uiColor: .label))
+            Text("完成")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(Color(uiColor: .label), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
             .accessibilityLabel("完成编辑").accessibilityIdentifier("day-edit-done")
     }
 }
@@ -242,10 +299,6 @@ struct DayContentsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var chainEditor: ChainEditRequest?
     @State private var scheduleEditor: RouteScheduleRequest?
-    @State private var fullScreenEditing = false
-    @State private var sidebarEditing = false
-    var isEditingWorkspace = false
-    @State private var editingDistances: [String: Double] = [:]
     @State private var deletingDay = false
     @State private var deletingChain: Int?
     @State private var collapsedRoutes: Set<Int> = []
@@ -254,87 +307,228 @@ struct DayContentsView: View {
     @State private var transferRequest: DayPlaceTransferRequest?
     @State private var deletingPlaces: Set<DayPlaceReference> = []
     private var summaryHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let title = day.title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(title).font(.system(size: dayTitleSize, weight: .bold)).foregroundStyle(.primary)
+        let trimmedTitle = day.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trip = store.trips.first { $0.id == day.tripId }
+        let sortedDays = trip?.days.sorted { $0.date < $1.date } ?? []
+        let dayIndex = (sortedDays.firstIndex { $0.id == day.id } ?? 0) + 1
+        let dayNumberText = String(format: "%02d", dayIndex)
+        let firstStart = day.chains.indices.compactMap { day.scheduledRoute(at: $0)?.stops.first?.startTime }.first { !$0.isEmpty }
+        let subtitleParts = [
+            "\(day.markerIds.count) 个地点",
+            day.chains.count > 1 ? "\(day.chains.count) 条路线" : nil,
+            firstStart.map { "\($0) 出发" }
+        ].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(editingPlaces ? "整理与排序" : "DAY \(dayNumberText)")
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(routeTint)
+                        if !editingPlaces {
+                            Text("·")
+                                .font(.caption2)
+                                .foregroundStyle(.quaternary)
+                            Text(JourneyDayCardContent.dateFormatter.string(from: Date.fromDay(day.date)))
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button {
+                        if let trip, store.canEditItinerary, !editingPlaces { store.beginDayEditor(trip: trip, day: day) }
+                    } label: {
+                        Text(trimmedTitle.isEmpty ? "第 \(dayIndex) 天" : trimmedTitle)
+                            .font(.system(size: dayTitleSize, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                    }.buttonStyle(.plain)
+                    Text(editingPlaces ? "拖动右侧 ≡ 调整顺序 · 勾选可批量移动或删除" : subtitleParts)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .padding(.top, 1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if !editingPlaces {
+                    Text(dayNumberText)
+                        .font(.system(size: 32, weight: .light).monospacedDigit())
+                        .foregroundStyle(Color(uiColor: .label).opacity(0.11))
+                        .accessibilityHidden(true)
+                }
             }
-            Text("\(day.markerIds.count) 个地点 · \(day.chains.count) 条路线")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 16)
-            .accessibilityIdentifier("day-detail-summary")
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
+            Divider().opacity(0.55)
+        }
+        .accessibilityIdentifier("day-detail-summary")
     }
     var body: some View {
-        Group {
-        if editingPlaces { editingList } else {
-        List(selection: $selectedPlaces) {
+        List {
             if showsDaySummary {
                 Section {
                     summaryHeader
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .deleteDisabled(true)
+                    .moveDisabled(true)
                 }
             }
             Group {
 
             ForEach(Array(day.chains.enumerated()), id: \.offset) { index, chain in
                 Section {
-                    routeHeader(index: index, chain: chain)
-                    if !collapsedRoutes.contains(index) {
-                        ForEach(chain.enumerated().map { RoutePlaceSlot(markerID: $0.element, position: $0.offset) }) { slot in
+                    if day.chains.count > 1 {
+                        routeHeader(index: index, chain: chain)
+                            .deleteDisabled(true)
+                            .moveDisabled(true)
+                    }
+                    if editingPlaces || !collapsedRoutes.contains(index) {
+                        ForEach(chain.enumerated().map { RoutePlaceSlot(markerID: $0.element, position: $0.offset, visitID: day.visitID(route: index, position: $0.offset)) }) { slot in
                             let id = slot.markerID
                             let position = slot.position
-                            let reference = DayPlaceReference(markerID: id, routeIndex: index, visitID: day.visitID(route: index, position: position))
+                            let reference = DayPlaceReference(markerID: id, routeIndex: index, visitID: slot.visitID)
                             if let marker = store.markers.first(where: { $0.id == id }) {
-                                RoutePlaceSelectionButton(store: store, dayID: day.id, routeIndex: index, marker: marker, tint: routeTint,
-                                    stop: day.scheduledRoute(at: index)?.stops[position], editPlaces: { beginPlaceEditing() })
-                                .padding(.bottom, position == chain.count - 1 ? 8 : 0)
+                                let scheduledRoute = day.scheduledRoute(at: index)
+                                VStack(spacing: 0) {
+                                    RoutePlaceSelectionButton(store: store, dayID: day.id, routeIndex: index, marker: marker, tint: routeTint,
+                                        editing: editingPlaces,
+                                        selected: selectedPlaces.contains(reference),
+                                        toggleSelection: { toggleSelection(reference) },
+                                        stop: scheduledRoute?.stops[position], editPlaces: { beginPlaceEditing() },
+                                        editSchedule: {
+                                            if let scheduledRoute { openSchedule(scheduledRoute, position: position, transport: false) }
+                                        })
+                                    .padding(.top, position == 0 && !editingPlaces ? 12 : 0)
+                                    .padding(.bottom, (!editingPlaces && position == chain.count - 1) ? 14 : 0)
+                                    if !editingPlaces && position + 1 < chain.count {
+                                        transportRow(chain: chain, index: index, position: position)
+                                    }
+                                }
                                 .background {
-                                    RouteSequenceLine(first: position == 0, last: position == chain.count - 1)
-                                        .stroke(routeTint.opacity(0.32), lineWidth: 1.5)
-                                        .allowsHitTesting(false).accessibilityHidden(true)
+                                    if !editingPlaces && chain.count > 1 {
+                                        RouteSequenceLine(first: position == 0, last: position == chain.count - 1)
+                                            .stroke(routeTint.opacity(0.45), lineWidth: 1.5)
+                                            .allowsHitTesting(false).accessibilityHidden(true)
+                                    }
                                 }
                                 .listRowBackground(Color(uiColor: .systemBackground))
-                                .listRowSeparator(.hidden, edges: .all)
+                                .listRowSeparator(editingPlaces ? .visible : .hidden, edges: .bottom)
                                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                                .tag(reference)
-                                .selectionDisabled()
-                                .accessibilityAction(named: "移出路线") { makeDayPlaceUnplanned(id, from: index, visitID: reference.visitID) }
-                                if position + 1 < chain.count {
-                                    transportRow(chain: chain, index: index, position: position)
-                                        .background {
-                                            RouteSequenceLine(first: false, last: false)
-                                                .stroke(routeTint.opacity(0.32), lineWidth: 1.5)
-                                                .allowsHitTesting(false).accessibilityHidden(true)
+                                .deleteDisabled(true)
+                                .moveDisabled(!store.canEditItinerary)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    if !editingPlaces && store.canEditItinerary {
+                                        Button(role: .destructive) {
+                                            deletingPlaces = [reference]
+                                        } label: {
+                                            Label("删除", systemImage: "trash")
                                         }
-                                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                                        .listRowSeparator(.hidden)
-                                        .selectionDisabled()
+                                        Button {
+                                            makeDayPlaceUnplanned(id, from: index, visitID: reference.visitID)
+                                        } label: {
+                                            Label("移出路线", systemImage: "arrow.uturn.left")
+                                        }.tint(.orange)
+                                    }
                                 }
+                                .contextMenu {
+                                    if !editingPlaces && store.canEditItinerary {
+                                        if let scheduledRoute {
+                                            Button("编辑时间与备注", systemImage: "clock") {
+                                                openSchedule(scheduledRoute, position: position, transport: false)
+                                            }
+                                        }
+                                        Button("移到其他天", systemImage: "arrow.right") {
+                                            transferRequest = DayPlaceTransferRequest(source: day, ids: [id], references: [reference], copy: false)
+                                        }
+                                        Button("复制到其他天", systemImage: "square.on.square") {
+                                            transferRequest = DayPlaceTransferRequest(source: day, ids: [id], references: [reference], copy: true)
+                                        }
+                                        Button("移出路线", systemImage: "arrow.uturn.left") {
+                                            makeDayPlaceUnplanned(id, from: index, visitID: reference.visitID)
+                                        }
+                                        Divider()
+                                        DestructiveMenuButton(title: "从今日删除", systemImage: "trash") {
+                                            deletingPlaces = [reference]
+                                        }
+                                    }
+                                }
+                                .accessibilityAction(named: "移出路线") { makeDayPlaceUnplanned(id, from: index, visitID: reference.visitID) }
                             }
+                        }
+                        .onMove { from, to in
+                            reorderRoute(index: index, from: from, to: to)
                         }
                     }
 
                 }
             }
-            let linked = Set(day.chains.flatMap { $0 })
             let available = Set(store.markers.map(\.id))
             let unlinked = store.unplannedVisits(for: day).filter { available.contains($0.markerId) }
             if !unlinked.isEmpty {
             Section {
-                    JourneyPlaceGroupHeading(title: "未安排", count: unlinked.count)
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider().opacity(0.55).padding(.bottom, 12)
+                    Text("未收入路线 · \(unlinked.count)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
                         .accessibilityIdentifier("day-unplanned-heading")
-                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0))
+                .listRowSeparator(.hidden)
+                .deleteDisabled(true)
+                .moveDisabled(true)
                     ForEach(unlinked) { visit in
                         let id = visit.markerId
                         let reference = DayPlaceReference(markerID: id, routeIndex: nil, visitID: visit.id)
                         if let marker = store.markers.first(where: { $0.id == id }) {
                             RoutePlaceSelectionButton(store: store, dayID: day.id, routeIndex: nil,
-                                marker: marker, tint: .secondary, editPlaces: { beginPlaceEditing() })
+                                marker: marker, tint: .secondary,
+                                editing: editingPlaces,
+                                selected: selectedPlaces.contains(reference),
+                                toggleSelection: { toggleSelection(reference) },
+                                editPlaces: { beginPlaceEditing() },
+                                quickAddToRoute: (!day.chains.isEmpty && store.canEditItinerary) ? {
+                                    appendUnplanned(markerID: id, visitID: visit.id, toRoute: 0)
+                                } : nil)
                                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                                .tag(reference)
-                                .selectionDisabled()
+                                .listRowSeparator(.visible, edges: .bottom)
+                                .deleteDisabled(true)
+                                .moveDisabled(true)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    if !editingPlaces && store.canEditItinerary {
+                                        Button(role: .destructive) {
+                                            Task { await store.removeMarker(id, from: day, animated: !reduceMotion) }
+                                        } label: {
+                                            Label("删除", systemImage: "trash")
+                                        }
+                                    }
+                                }
+                                .contextMenu {
+                                    if !editingPlaces && store.canEditItinerary {
+                                        if !day.chains.isEmpty {
+                                            Button("加入路线 1", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                                                appendUnplanned(markerID: id, visitID: visit.id, toRoute: 0)
+                                            }
+                                        } else {
+                                            Button("以此创建路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                                                chainEditor = ChainEditRequest(day: day, index: nil, ids: [id])
+                                            }
+                                        }
+                                        Button("移到其他天", systemImage: "arrow.right") {
+                                            transferRequest = DayPlaceTransferRequest(source: day, ids: [id], references: [reference], copy: false)
+                                        }
+                                        Button("复制到其他天", systemImage: "square.on.square") {
+                                            transferRequest = DayPlaceTransferRequest(source: day, ids: [id], references: [reference], copy: true)
+                                        }
+                                        Divider()
+                                        DestructiveMenuButton(title: "从今日移除", systemImage: "trash") {
+                                            Task { await store.removeMarker(id, from: day, animated: !reduceMotion) }
+                                        }
+                                    }
+                                }
                                 .accessibilityAction(named: "从当天移除") {
                                     Task { await store.removeMarker(id, from: day, animated: !reduceMotion) }
                                 }
@@ -342,51 +536,42 @@ struct DayContentsView: View {
                         }
                     }
             }
+            } else if day.chains.isEmpty && !editingPlaces {
+                Section {
+                    VStack(spacing: 12) {
+                        Text("今天还没有安排地点")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if store.canEditItinerary {
+                            Button { store.beginAddingPlace(to: day) } label: {
+                                Label("添加地点", systemImage: "plus")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .padding(.horizontal, 16).frame(height: 38)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 36)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .deleteDisabled(true)
+                    .moveDisabled(true)
+                }
             }
             }.listRowBackground(Color(uiColor: .systemBackground))
                 .listRowSeparator(.hidden)
-            if !editingPlaces {
-            Section {
-                HStack(spacing: 10) {
-                    Button { store.beginAddingPlace(to: day) } label: {
-                        Label("添加地点", systemImage: "plus")
-                            .padding(.horizontal, 14).frame(height: 38)
-                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
-                            .frame(minHeight: 48).contentShape(Rectangle())
-                    }.accessibilityIdentifier("day-search-add-place")
-                    Button { beginPlaceEditing() } label: {
-                        Label("编辑模式", systemImage: "slider.horizontal.3")
-                            .padding(.horizontal, 14).frame(height: 38)
-                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
-                            .frame(minHeight: 48).contentShape(Rectangle())
-                    }.accessibilityIdentifier("day-edit-places")
-                    Button { chainEditor = ChainEditRequest(day: day, index: nil, ids: []) } label: {
-                        Label("新建路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                            .padding(.horizontal, 14).frame(height: 38)
-                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
-                            .frame(minHeight: 48).contentShape(Rectangle())
-                    }
-                }
-                .buttonStyle(.plain)
-                .labelStyle(.titleAndIcon)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color(uiColor: .label))
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 8, trailing: 0))
-            }.font(.body)
-            }
 
         }
-        .listSectionSpacing(8)
+        .listSectionSpacing(0)
         .environment(\.defaultMinListRowHeight, 0)
-        }
-        }
+        .environment(\.editMode, Binding(get: { editingPlaces ? .active : .inactive }, set: { editingPlaces = $0.isEditing }))
         .animation(AppMotion.listMutation(reduceMotion: reduceMotion), value: editingPlaces)
-        .onChange(of: editingPlaces) { _, editing in if !editing { selectedPlaces = [] } }
+        .onChange(of: editingPlaces) { _, editing in
+            if editing { collapsedRoutes = [] }
+            else { selectedPlaces = [] }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if editingPlaces && showsEditingDone {
                 HStack { Spacer(); DayEditingDoneButton(editing: $editingPlaces) }
@@ -394,7 +579,7 @@ struct DayContentsView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if editingPlaces && !selectedPlaces.isEmpty { placeEditingBar }
+            if editingPlaces { placeEditingBar }
         }
         .edgeAttachedPanel(isPresented: Binding(get: { transferRequest != nil }, set: { if !$0 { transferRequest = nil } }), dimsBackground: true) {
             if let request = transferRequest {
@@ -441,22 +626,8 @@ struct DayContentsView: View {
         .onChange(of: day.chains) { _, _ in selectedPlaces = [] }
         .onChange(of: day.id) { _, _ in selectedPlaces = []; editingPlaces = false }
         .sheet(item: $chainEditor) { ChainEditorView(store: store, request: $0) }
-        .sheet(item: Binding(get: { isEditingWorkspace ? nil : scheduleEditor }, set: { if !isEditingWorkspace { scheduleEditor = $0 } })) {
+        .sheet(item: $scheduleEditor) {
             RouteScheduleEditor(store: store, request: $0)
-        }
-        .navigationDestination(item: Binding(get: { isEditingWorkspace ? scheduleEditor : nil }, set: { if isEditingWorkspace { scheduleEditor = $0 } })) {
-            RouteScheduleEditor(store: store, request: $0, embedded: true)
-        }
-        .navigationDestination(isPresented: $sidebarEditing) {
-            DayEditingWorkspace(store: store, tripID: day.tripId, dayID: day.id, embedded: true)
-        }
-        .fullScreenCover(isPresented: $fullScreenEditing) {
-            DayEditingWorkspace(store: store, tripID: day.tripId, dayID: day.id)
-        }
-        .task(id: EditingDistanceSnapshot(day: day, markers: store.markers, server: store.settings.baseURL, planning: store.settings.planning, provider: store.mapConfiguration.directionsProvider)) {
-            guard isEditingWorkspace else { return }
-            editingDistances = [:]
-            await store.planEditingDistances(for: day) { editingDistances = $0 }
         }
         .sheet(isPresented: $deletingDay) { DayDeletionView(store: store, day: day) }
         .sheet(isPresented: Binding(get: { deletingChain != nil }, set: { if !$0 { deletingChain = nil } })) {
@@ -479,141 +650,123 @@ struct DayContentsView: View {
     }
     private func beginPlaceEditing(_ id: String? = nil) {
         guard store.canEditItinerary else { return }
-        guard isEditingWorkspace else {
-            let landscape = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .first { $0.activationState == .foregroundActive }?.interfaceOrientation.isLandscape == true
-            if UIDevice.current.userInterfaceIdiom == .pad && landscape { sidebarEditing = true }
-            else { fullScreenEditing = true }
-            return
-        }
         withAnimation(AppMotion.listMutation(reduceMotion: reduceMotion)) {
             editingPlaces = true
             if let id { selectedPlaces.insert(DayPlaceReference(markerID: id, routeIndex: nil)) }
         }
     }
-    private var placeEditingBar: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button(selectedPlaces.count == day.placeReferences.count ? "取消全选" : "全选") {
-                    selectedPlaces = selectedPlaces.count == day.placeReferences.count ? [] : day.placeReferences
-                }.frame(minHeight: 44).disabled(day.markerIds.isEmpty)
-                    .accessibilityIdentifier("day-select-all")
-                Spacer()
-                Text("已选 \(selectedPlaces.count) 个地点").font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-            }
-            HStack(spacing: 12) {
-                Button { transferRequest = DayPlaceTransferRequest(source: day, ids: Set(selectedPlaces.map(\.markerID)), references: selectedPlaces, copy: false) } label: {
-                    Label("移动", systemImage: "arrow.right").frame(maxWidth: .infinity, minHeight: 44)
-                }.accessibilityIdentifier("day-selection-move")
-                Button { transferRequest = DayPlaceTransferRequest(source: day, ids: Set(selectedPlaces.map(\.markerID)), references: selectedPlaces, copy: true) } label: {
-                    Label("复制", systemImage: "square.on.square").frame(maxWidth: .infinity, minHeight: 44)
-                }.accessibilityIdentifier("day-selection-copy")
-                Button(role: .destructive) { deletingPlaces = selectedPlaces } label: {
-                    Label("删除", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 44)
-                }.foregroundStyle(.red).accessibilityIdentifier("day-selection-delete")
-            }.buttonStyle(DayEditingActionStyle()).font(.subheadline.weight(.medium))
-                .disabled(selectedPlaces.isEmpty || !store.canEditItinerary)
+    private func toggleSelection(_ reference: DayPlaceReference) {
+        if selectedPlaces.contains(reference) { selectedPlaces.remove(reference) }
+        else { selectedPlaces.insert(reference) }
+    }
+    private func reorderRoute(index: Int, from: IndexSet, to: Int) {
+        guard store.canEditItinerary,
+              let ti = store.trips.firstIndex(where: { $0.id == day.tripId }),
+              let di = store.trips[ti].days.firstIndex(where: { $0.id == day.id }) else { return }
+        var current = store.trips[ti].days[di]
+        guard current == day, current.chains.indices.contains(index) else { return }
+        var orders = current.chains.enumerated().map { r, ids in
+            ids.indices.map { current.visit(route: r, position: $0) }
         }
-        .font(.subheadline).tint(Color(uiColor: .label))
-        .padding(.horizontal, 16).padding(.bottom, 8)
-        .background(Color(uiColor: .systemBackground))
+        orders[index].move(fromOffsets: from, toOffset: to)
+        guard TripDay.allowsVisitOrder(orders[index].map(\.markerId)) else {
+            store.errorMessage = "同一地点不能连续出现。"
+            return
+        }
+        current.setVisitOrders(orders)
+        _ = store.saveDayInBackground(current, animated: false)
+    }
+    private func appendUnplanned(markerID: String, visitID: String, toRoute routeIndex: Int) {
+        guard store.canEditItinerary,
+              let ti = store.trips.firstIndex(where: { $0.id == day.tripId }),
+              let di = store.trips[ti].days.firstIndex(where: { $0.id == day.id }) else { return }
+        var current = store.trips[ti].days[di]
+        guard current == day, current.chains.indices.contains(routeIndex) else { return }
+        guard current.chains[routeIndex].last != markerID else { return }
+        var orders = current.chains.enumerated().map { r, ids in
+            ids.indices.map { current.visit(route: r, position: $0) }
+        }
+        orders[routeIndex].append(ChainStop(id: "stop_" + UUID().uuidString, markerId: markerID))
+        current.setVisitOrders(orders)
+        let remaining = store.unplannedVisits(for: day).filter { $0.id != visitID }
+        _ = store.saveDayInBackground(current, animated: !reduceMotion, pendingVisits: remaining)
+    }
+    private var placeEditingBar: some View {
+        let hasSelection = !selectedPlaces.isEmpty && store.canEditItinerary
+        return HStack(spacing: 16) {
+            Button {
+                selectedPlaces = selectedPlaces.count == day.placeReferences.count ? [] : day.placeReferences
+            } label: {
+                HStack(spacing: 4) {
+                    Text(selectedPlaces.count == day.placeReferences.count ? "取消全选" : "全选")
+                    if !selectedPlaces.isEmpty {
+                        Text("(\(selectedPlaces.count))")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(day.markerIds.isEmpty)
+            .accessibilityIdentifier("day-select-all")
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 20) {
+                Button {
+                    transferRequest = DayPlaceTransferRequest(source: day, ids: Set(selectedPlaces.map(\.markerID)), references: selectedPlaces, copy: false)
+                } label: {
+                    Label("移动", systemImage: "arrow.right")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+                .opacity(hasSelection ? 1 : 0.3)
+                .disabled(!hasSelection)
+                .accessibilityIdentifier("day-selection-move")
+
+                Button {
+                    transferRequest = DayPlaceTransferRequest(source: day, ids: Set(selectedPlaces.map(\.markerID)), references: selectedPlaces, copy: true)
+                } label: {
+                    Label("复制", systemImage: "square.on.square")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+                .opacity(hasSelection ? 1 : 0.3)
+                .disabled(!hasSelection)
+                .accessibilityIdentifier("day-selection-copy")
+
+                Button(role: .destructive) {
+                    deletingPlaces = selectedPlaces
+                } label: {
+                    Label("删除", systemImage: "trash")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(.red)
+                .opacity(hasSelection ? 1 : 0.3)
+                .disabled(!hasSelection)
+                .accessibilityIdentifier("day-selection-delete")
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline.weight(.medium))
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 4)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("day-place-editing-bar")
     }
-    private var routeTint: Color { DayRouteTint.color(day.colorIndex ?? 0) }
-
-    private var editingList: some View {
-        let available = Set(store.markers.map(\.id))
-        let unlinked = store.unplannedVisits(for: day).filter { available.contains($0.markerId) }
-        var sections: [(section: DayReorderSection, items: [DayReorderItem])] = day.chains.enumerated().map { index, chain in
-            (.route(index), chain.enumerated().flatMap { position, id in
-                let visit = day.visitID(route: index, position: position)
-                return [DayReorderItem.place(markerID: id, route: index, visitID: visit), .detail(markerID: id, route: index, visitID: visit)]
-            })
-        }
-        sections.append((.unplanned, unlinked.isEmpty ? [.placeholder] : unlinked.map { .place(markerID: $0.markerId, route: nil, visitID: $0.id) }))
-        return DayPlaceReorderList(
-            sections: sections,
-            canReorder: store.canEditItinerary,
-            header: showsDaySummary ? AnyView(summaryHeader.padding(.vertical, 8)) : nil,
-            sectionHeader: { section in
-                switch section {
-                case .route(let index):
-                    AnyView(Text("路线 \(index + 1)").font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.leading, 16))
-                case .unplanned:
-                    AnyView(JourneyPlaceGroupHeading(title: "未安排", count: unlinked.count)
-                        .padding(.horizontal, 16)
-                        .accessibilityIdentifier("day-unplanned-heading"))
-                }
-            },
-            cell: { item in AnyView(editingCell(item)) },
-            onSelect: { item in
-                guard case .place(let id, let route, let visitID) = item else { return }
-                let reference = DayPlaceReference(markerID: id, routeIndex: route, visitID: visitID)
-                if selectedPlaces.contains(reference) { selectedPlaces.remove(reference) } else { selectedPlaces.insert(reference) }
-            },
-            commit: { orders, unplanned in
-                guard store.canEditItinerary,
-                      store.trips.first(where: { $0.id == day.tripId })?.days.first(where: { $0.id == day.id }) == day else {
-                    store.errorMessage = "行程已更新，请重新排序。"; return false
-                }
-                guard orders.allSatisfy({ TripDay.allowsVisitOrder($0.map(\.markerID)) }) else { return false }
-                let visits = day.chains.enumerated().flatMap { route, ids in ids.indices.map { day.visit(route: route, position: $0) } }
-                    + store.unplannedVisits(for: day)
-                func stop(_ ref: DayPlaceReference) -> ChainStop {
-                    visits.first { $0.id == ref.visitID } ?? ChainStop(id: "stop_" + UUID().uuidString, markerId: ref.markerID)
-                }
-                var updated = day
-                updated.setVisitOrders(orders.enumerated().map { index, refs in
-                    refs.map { ref in
-                        ref.routeIndex == index ? stop(ref) : ChainStop(id: "stop_" + UUID().uuidString, markerId: ref.markerID)
-                    }
-                })
-                let pending = unplanned.map { ref in
-                    ref.routeIndex == nil ? stop(ref) : ChainStop(id: "stop_" + UUID().uuidString, markerId: ref.markerID)
-                }
-                guard updated != day else { store.pendingDayVisits[day.id] = pending; return true }
-                guard store.saveDayInBackground(updated, animated: false, pendingVisits: pending) else { return false }
-                return true
-            })
-    }
-
-    @ViewBuilder private func editingCell(_ item: DayReorderItem) -> some View {
-        switch item {
-        case .placeholder:
-            Text("拖到这里移出路线").font(.footnote).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 60)
-                .accessibilityIdentifier("day-unplanned-drop-area")
-        case .place(let id, let route, let visitID):
-            if let marker = store.markers.first(where: { $0.id == id }) {
-                let reference = DayPlaceReference(markerID: id, routeIndex: route, visitID: visitID)
-                let chain = route.flatMap { day.chains.indices.contains($0) ? day.chains[$0] : nil } ?? []
-                let position = chain.indices.first { day.visitID(route: route!, position: $0) == visitID }
-                RoutePlaceSelectionButton(store: store, dayID: day.id, routeIndex: route, marker: marker,
-                    tint: route == nil ? .secondary : routeTint, editing: true,
-                    selected: selectedPlaces.contains(reference), toggleSelection: {
-                        if selectedPlaces.contains(reference) { selectedPlaces.remove(reference) } else { selectedPlaces.insert(reference) }
-                    },
-                    stop: route.flatMap { r in position.flatMap { day.scheduledRoute(at: r)?.stops[$0] } },
-                    showsSchedule: false)
-            }
-        case .detail(let id, let route, let visitID):
-            let chain = day.chains.indices.contains(route) ? day.chains[route] : []
-            if let marker = store.markers.first(where: { $0.id == id }), let position = chain.indices.first(where: { day.visitID(route: route, position: $0) == visitID }) {
-                VStack(spacing: 0) {
-                    if let scheduled = day.scheduledRoute(at: route) {
-                        RoutePlaceSelectionButton(store: store, dayID: day.id, routeIndex: route,
-                            marker: marker, tint: routeTint, editing: true, stop: scheduled.stops[position],
-                            showsIdentity: false, editSchedule: { openSchedule(scheduled, position: position, transport: false) })
-                    }
-                    if position + 1 < chain.count {
-                        transportRow(chain: chain, index: route, position: position)
-                    }
-                }
-            }
-        }
+    private var routeTint: Color {
+        let sortedDays = store.trips.first { $0.id == day.tripId }?.days.sorted { $0.date < $1.date } ?? []
+        let dayIndex = sortedDays.firstIndex { $0.id == day.id } ?? 0
+        return Theme.color(day.colorIndex ?? dayIndex)
     }
     private var daySummary: String {
         let days = store.trips.first { $0.id == day.tripId }?.days.sorted { $0.date < $1.date } ?? []
@@ -644,35 +797,27 @@ struct DayContentsView: View {
     }
 
     private func routeHeader(index: Int, chain: [String]) -> some View {
+                    VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         HStack(alignment: .center, spacing: 9) {
-                            Circle()
-                                .fill(routeTint)
-                                .frame(width: 8, height: 8)
+                            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(routeTint)
                                 .accessibilityHidden(true)
-                            ViewThatFits(in: .horizontal) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text("路线 \(index + 1)").font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize()
-                                    Spacer(minLength: 8)
-                                    if !editingPlaces {
-                                        Text("\(chain.count) 个地点")
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                            .padding(.horizontal, 8).padding(.vertical, 3)
-                                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-                                            .fixedSize()
-                                    }
-                                }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("路线 \(index + 1)").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                                    if !editingPlaces {
-                                        Text("\(chain.count) 个地点").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
+                            Text("路线 \(index + 1)")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .fixedSize()
+                            Spacer(minLength: 8)
+                            if !editingPlaces {
+                                Text("\(chain.count) 个地点")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
                             }
                         }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.leading, 8)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .padding(.leading, 16)
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("route-heading-\(index)")
@@ -683,32 +828,41 @@ struct DayContentsView: View {
                             }
                         } label: {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                                 .rotationEffect(.degrees(collapsedRoutes.contains(index) ? 0 : 90))
-                                .frame(width: 48, height: 48)
+                                .frame(width: 38, height: 46)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .fixedSize(horizontal: true, vertical: true)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                         .accessibilityLabel("\(collapsedRoutes.contains(index) ? "展开" : "收起")路线 \(index + 1)")
                         .accessibilityValue(collapsedRoutes.contains(index) ? "已收起" : "已展开")
                         .accessibilityIdentifier("route-toggle-\(index)") }
                         if !editingPlaces {
                             Menu {
-                                Button("编辑行程", systemImage: "slider.horizontal.3") { beginPlaceEditing() }
+                                Button("整理与排序", systemImage: "arrow.up.arrow.down") { beginPlaceEditing() }
                                     .foregroundStyle(Color(uiColor: .label)).tint(Color(uiColor: .label))
                                 Button("删除路线", systemImage: "trash", role: .destructive) { deletingChain = index }
                                     .disabled(!store.canEditItinerary)
                             } label: {
-                                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
-                            }.buttonStyle(.borderless).foregroundStyle(.secondary)
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .frame(width: 36, height: 46)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.borderless).foregroundStyle(.tertiary)
+                                .padding(.trailing, 8)
                                 .accessibilityLabel("路线操作").accessibilityIdentifier("route-actions-\(index)")
                         }
+                    }
+                    if editingPlaces || !collapsedRoutes.contains(index) {
+                        Divider().padding(.leading, 16)
+                    }
                     }
                     .accessibilityAction(named: "编辑行程") { beginPlaceEditing() }
                     .selectionDisabled()
                     .font(.body)
+                    .listRowBackground(Color(uiColor: .systemBackground))
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     }
 
@@ -716,18 +870,21 @@ struct DayContentsView: View {
         if let route = day.scheduledRoute(at: index) {
             RouteTransportRow(leg: route.leg(at: position),
                 distance: routeDistance(chain: chain, index: index, position: position + 1),
-                tint: routeTint, editing: editingPlaces) {
+                tint: routeTint, editing: editingPlaces, interactive: store.canEditItinerary) {
                     openSchedule(route, position: position, transport: true)
-                }.padding(.leading, editingPlaces ? 33 : 0)
-                    .accessibilityIdentifier("route-\(index)-transport-\(position)")
+                }
+                .padding(.leading, 88)
+                .padding(.trailing, 16)
+                .accessibilityIdentifier("route-\(index)-transport-\(position)")
         } else if let distance = routeDistance(chain: chain, index: index, position: position + 1) {
-            Text(distance).font(.caption).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).padding(.leading, 34)
+            RouteTransportRow(leg: nil, distance: distance, tint: routeTint, editing: editingPlaces, interactive: false) {}
+                .padding(.leading, 88)
+                .padding(.trailing, 16)
         }
     }
 
     private func openSchedule(_ route: RouteChain, position: Int, transport: Bool) {
-        guard editingPlaces,
+        guard store.canEditItinerary,
               let currentDay = store.trips.first(where: { $0.id == day.tripId })?.days.first(where: { $0.id == day.id }),
               let currentRoute = currentDay.routeChains?.first(where: { $0.id == route.id }),
               route.stops.indices.contains(position),
@@ -746,10 +903,6 @@ struct DayContentsView: View {
         #endif
         guard position > 0, position < chain.count else { return nil }
         let id = "\(day.id)|\(index)|\(position)|\(chain[position - 1])|\(chain[position])"
-        if isEditingWorkspace {
-            guard let distance = editingDistances[id], distance.isFinite, distance > 0 else { return nil }
-            return distance < 1000 ? "\(Int(distance.rounded())) m" : String(format: "%.1f km", distance / 1000)
-        }
         let route = store.displayRoutes.first { $0.id == id }
         guard let distance = route.flatMap({ $0.isPlanned && !$0.isDashed ? $0.distance : nil }) ?? cachedDistances[id],
               distance.isFinite, distance >= 0 else { return nil }
@@ -769,10 +922,9 @@ private struct RoutePlaceSelectionButton: View {
     var selected = false
     var toggleSelection: () -> Void = {}
     var stop: ChainStop? = nil
-    var showsIdentity = true
-    var showsSchedule = true
     var editPlaces: () -> Void = {}
     var editSchedule: () -> Void = {}
+    var quickAddToRoute: (() -> Void)? = nil
     private var owningTrip: Trip? { store.trips.first { $0.days.contains { $0.id == dayID } } }
     private var scopedTitle: String {
         store.trips.first { $0.days.contains { $0.id == dayID } }?.displayTitle(for: marker) ?? marker.title
@@ -787,137 +939,207 @@ private struct RoutePlaceSelectionButton: View {
         routeIndex.map { "route-\($0)" } ?? "day"
     }
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var identityHeight: CGFloat = 36
-    @ScaledMetric(relativeTo: .caption2) private var addressHeight: CGFloat = 14
-    private var informationHeight: CGFloat { identityHeight + 6 + addressHeight }
     var body: some View {
-        VStack(spacing: 0) {
-        if showsIdentity { HStack(alignment: editing ? .center : .top, spacing: 9) {
+        Group {
             if editing {
-                Button(action: toggleSelection) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 24, weight: .regular))
-                    .foregroundStyle(selected ? Color.accentColor : Color(uiColor: .tertiaryLabel))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-                }.buttonStyle(DayPlaceUnhighlightedButtonStyle())
-                    .accessibilityLabel(selected ? "取消选择地点" : "选择地点")
-                    .accessibilityIdentifier("\(accessibilityPrefix)-select-\(marker.id)")
-                    .accessibilityValue(selected ? "已选中" : "未选中")
-            } else if let routeIndex {
-            RouteOrdinalLabel(store: store, dayID: dayID, routeIndex: routeIndex, markerID: marker.id, visitID: stop?.id, tint: tint)
-                    .frame(width: 24, height: 24)
-                    .background(Color(uiColor: .systemBackground), in: Circle())
-                    .overlay { Circle().fill(tint.opacity(0.12)) }
-                    .overlay { Circle().stroke(tint.opacity(0.38), lineWidth: 1) }
-                    .opacity(editing ? 0 : 1)
-                    .accessibilityHidden(editing)
-            } else {
-                Color.clear.frame(width: 24, height: 24).allowsHitTesting(false).accessibilityHidden(true)
-            }
-            Button {
-                if editing { toggleSelection() }
-                else { store.selectMapMarker(marker) }
-            } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
+                    Button(action: toggleSelection) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 21, weight: .regular))
+                            .foregroundStyle(selected ? Color(uiColor: .label) : Color(uiColor: .tertiaryLabel))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(DayPlaceUnhighlightedButtonStyle())
+                        .accessibilityLabel(selected ? "取消选择地点" : "选择地点")
+                        .accessibilityIdentifier("\(accessibilityPrefix)-select-\(marker.id)")
+                        .accessibilityValue(selected ? "已选中" : "未选中")
+                    Button(action: toggleSelection) {
                         HStack(alignment: .center, spacing: 8) {
-                            PlaceIconView(emoji: marker.icon.emoji, size: editing ? 22 : 24)
-                                .frame(width: editing ? 28 : identityHeight, height: editing ? 28 : identityHeight)
-                                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            Group {
-                                if editing {
-                                    Text(scopedTitle).font(.body.weight(.semibold)).lineLimit(2)
-                                } else {
-                                    Text(scopedTitle).font(.system(size: 18, weight: .semibold))
-                                        .lineLimit(1).truncationMode(.tail)
-                                        .frame(height: identityHeight, alignment: .leading)
+                            PlaceIconView(emoji: marker.icon.emoji, size: 19)
+                                .frame(width: 22, height: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(scopedTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1).truncationMode(.tail)
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityIdentifier("\(accessibilityPrefix)-marker-\(marker.id)").accessibilityValue(ordinal)
+                                if let stop, !stop.summary.isEmpty {
+                                    Text(stop.summary)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
                                 }
-                            }
-                            .foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityIdentifier("\(accessibilityPrefix)-marker-\(marker.id)").accessibilityValue(ordinal)
-                            .accessibilityAction(named: "编辑行程", editPlaces)
-                        }
-                        if !editing, let address = marker.content.address, !address.isEmpty {
-                            Text(address).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                                .frame(height: addressHeight, alignment: .leading)
-                                .accessibilityIdentifier("\(accessibilityPrefix)-address-\(marker.id)")
-                        }
-                    }.frame(maxWidth: .infinity, minHeight: editing ? 0 : informationHeight, alignment: .topLeading)
-                    if !editing && !typeSize.isAccessibilitySize { scheduleButton.layoutPriority(1) }
-                }
-                if !editing && typeSize.isAccessibilitySize { scheduleButton }
-                if !editing {
-                    if PlaceImage.image(marker: marker, trips: store.trips, tripID: owningTrip?.id) != nil {
-                        Color.clear.frame(height: 140)
-                            .accessibilityElement()
-                            .accessibilityLabel("地点照片")
-                            .accessibilityIdentifier("\(accessibilityPrefix)-cover-\(marker.id)")
-                            .background {
-                                GeometryReader { geometry in
-                                    DayPlaceArtwork(marker: marker, trips: store.trips, tripID: owningTrip?.id)
-                                        .frame(width: geometry.size.width, height: geometry.size.height)
-                                        .clipped().allowsHitTesting(false)
-                                }.allowsHitTesting(false)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
-                    }
-                    if let note = stop?.note, !note.isEmpty { ItineraryNote(text: note, allowsExpansion: false, collapsedLineLimit: 3) }
-                }
-            }
-            .contentShape(Rectangle())
-            }.buttonStyle(DayPlaceUnhighlightedButtonStyle())
-        } }
-            if editing, showsSchedule, let stop {
-                Button(action: editSchedule) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Divider()
-                    HStack {
-                        Text(stop.summary.isEmpty ? "安排游览时间" : stop.summary).monospacedDigit()
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                    }.font(.system(size: 14, weight: .regular)).foregroundStyle(Color.accentColor)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    if let note = stop.note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(note).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.bottom, 12)
-                            .accessibilityIdentifier("\(accessibilityPrefix)-schedule-note-\(marker.id)")
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(DayPlaceUnhighlightedButtonStyle())
+                    if let quickAddToRoute {
+                        Button(action: quickAddToRoute) {
+                            Text("+ 加入路线")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 9).padding(.vertical, 5)
+                                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                        }.buttonStyle(.plain)
                     }
                 }
-                }.buttonStyle(.borderless)
-                    .foregroundStyle(Color.accentColor).padding(.leading, 33).padding(.top, 12)
-                    .accessibilityIdentifier("\(accessibilityPrefix)-schedule-\(marker.id)")
+                .padding(.leading, 8)
+                .padding(.trailing, 8)
+                .padding(.vertical, 6)
+            } else if routeIndex != nil {
+                HStack(alignment: .top, spacing: 0) {
+                    scheduleColumn
+                        .frame(width: 44, alignment: .trailing)
+                    ZStack {
+                        Circle()
+                            .fill(tint.opacity(0.16))
+                            .frame(width: 17, height: 17)
+                        Circle()
+                            .fill(tint)
+                            .frame(width: 10, height: 10)
+                    }
+                    .frame(width: 14, alignment: .center)
+                    .padding(.top, 2)
+                    .padding(.leading, 6)
+                    .padding(.trailing, 8)
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button { store.selectMapMarker(marker) } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(alignment: .center, spacing: 6) {
+                                    PlaceIconView(emoji: marker.icon.emoji, size: 17)
+                                        .frame(width: 19, height: 19)
+                                    Text(scopedTitle)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1).truncationMode(.tail)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .accessibilityAddTraits(.isButton)
+                                        .accessibilityIdentifier("\(accessibilityPrefix)-marker-\(marker.id)").accessibilityValue(ordinal)
+                                        .accessibilityAction(named: "编辑行程", editPlaces)
+                                }
+                                if let address = marker.content.address, !address.isEmpty {
+                                    Text(address)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1).truncationMode(.tail)
+                                        .accessibilityIdentifier("\(accessibilityPrefix)-address-\(marker.id)")
+                                }
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(DayPlaceUnhighlightedButtonStyle())
+
+                        if let note = stop?.note, !note.isEmpty {
+                            ItineraryNote(text: note, allowsExpansion: false, collapsedLineLimit: 3)
+                                .padding(.top, 1)
+                        }
+                        if PlaceImage.image(marker: marker, trips: store.trips, tripID: owningTrip?.id) != nil {
+                            Button { store.selectMapMarker(marker) } label: {
+                                Color.clear.frame(height: 118)
+                                    .accessibilityElement()
+                                    .accessibilityLabel("地点照片")
+                                    .accessibilityIdentifier("\(accessibilityPrefix)-cover-\(marker.id)")
+                                    .background {
+                                        GeometryReader { geometry in
+                                            DayPlaceArtwork(marker: marker, trips: store.trips, tripID: owningTrip?.id)
+                                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                                .clipped().allowsHitTesting(false)
+                                        }.allowsHitTesting(false)
+                                    }
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }.buttonStyle(DayPlaceUnhighlightedButtonStyle())
+                                .padding(.top, 4)
+                        }
+                    }
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 16)
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    Button { store.selectMapMarker(marker) } label: {
+                        HStack(alignment: .center, spacing: 9) {
+                            PlaceIconView(emoji: marker.icon.emoji, size: 19)
+                                .frame(width: 22, height: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(scopedTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1).truncationMode(.tail)
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityIdentifier("\(accessibilityPrefix)-marker-\(marker.id)").accessibilityValue(ordinal)
+                                    .accessibilityAction(named: "编辑行程", editPlaces)
+                                if let address = marker.content.address, !address.isEmpty {
+                                    Text(address)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1).truncationMode(.tail)
+                                        .accessibilityIdentifier("\(accessibilityPrefix)-address-\(marker.id)")
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(DayPlaceUnhighlightedButtonStyle())
+                    if let quickAddToRoute {
+                        Button(action: quickAddToRoute) {
+                            Text("+ 加入路线")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-        }.padding(.top, editing ? (showsIdentity ? 12 : 0) : 8).padding(.bottom, editing ? 0 : 8)
-            .frame(minHeight: editing && showsIdentity ? 60 : 0)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .accessibilityAddTraits(editing && selected ? [.isSelected] : [])
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityAddTraits(editing && selected ? [.isSelected] : [])
     }
-    @ViewBuilder private var scheduleButton: some View {
+    @ViewBuilder private var scheduleColumn: some View {
         if let stop, !stop.summary.isEmpty {
-            VStack {
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(stop.startTime ?? "--:--").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+            Button(action: editSchedule) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(stop.startTime ?? "--:--")
+                        .font(.system(size: 13, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     if let duration = stop.durationMinutes {
-                        Text(RouteScheduleText.duration(duration)).font(.caption2).foregroundStyle(.secondary)
+                        Text(RouteScheduleText.duration(duration))
+                            .font(.system(size: 10, weight: .regular).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                }.monospacedDigit().fixedSize()
-                    .padding(.horizontal, 10).padding(.vertical, 8)
-                    .frame(minWidth: 44, minHeight: informationHeight, alignment: .center)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.canEditItinerary)
+            .accessibilityLabel("游览安排")
+            .accessibilityIdentifier("\(accessibilityPrefix)-schedule-\(marker.id)")
+            .accessibilityValue(stop.summary)
+        } else if store.canEditItinerary && stop != nil {
+            Button(action: editSchedule) {
+                Text(Int(ordinal).map { String(format: "%02d", $0) } ?? "--")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .trailing)
                     .contentShape(Rectangle())
-            }.allowsHitTesting(false).accessibilityLabel("游览安排")
-                .accessibilityIdentifier("\(accessibilityPrefix)-schedule-\(marker.id)").accessibilityValue(stop.summary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("安排游览时间")
+            .accessibilityIdentifier("\(accessibilityPrefix)-schedule-\(marker.id)")
+        } else {
+            Text(Int(ordinal).map { String(format: "%02d", $0) } ?? "")
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }
@@ -931,8 +1153,8 @@ private struct RouteSequenceLine: Shape {
     let last: Bool
     func path(in rect: CGRect) -> Path {
         Path { path in
-            path.move(to: CGPoint(x: 12, y: first ? 30 : 0))
-            path.addLine(to: CGPoint(x: 12, y: last ? 30 : rect.height))
+            path.move(to: CGPoint(x: 73, y: first ? 22 : 0))
+            path.addLine(to: CGPoint(x: 73, y: last ? 10 : rect.height))
         }
     }
 }
@@ -1019,7 +1241,8 @@ private struct RouteOrdinalLabel: UIViewRepresentable {
 private struct RoutePlaceSlot: Identifiable {
     let markerID: String
     let position: Int
-    var id: String { "\(position)/\(markerID)" }
+    let visitID: String
+    var id: String { visitID }
 }
 
 struct ChainEditRequest: Identifiable { var id = UUID(); var day: TripDay; var index: Int?; var ids: [String] }
@@ -1682,131 +1905,5 @@ struct DayPlaceTransferPicker: View {
             .toolbar(.hidden, for: .navigationBar)
         }.tint(Color(uiColor: .label))
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-    }
-}
-
-private struct EditingDistanceSnapshot: Equatable {
-    let day: TripDay
-    let markers: [Marker]
-    let server: String
-    let planning: Bool
-    let provider: MapServiceProvider
-}
-
-private struct DayEditingWorkspace: View {
-    @ObservedObject var store: AppStore
-    let tripID: String
-    let dayID: String
-    var embedded = false
-    @Environment(\.dismiss) private var dismiss
-    @State private var editing = true
-    @State private var draftStore: AppStore?
-    @State private var originalTrip: Trip?
-    @State private var selectedDayID: String?
-    var body: some View {
-        Group {
-            if let draftStore {
-                ItineraryDraftContents(store: store, draft: draftStore, tripID: tripID, dayID: dayID,
-                    originalTrip: originalTrip, selectedDayID: $selectedDayID, editing: $editing, embedded: embedded)
-            } else { ProgressView() }
-        }.onAppear {
-            guard draftStore == nil else { return }
-            originalTrip = store.trips.first { $0.id == tripID }
-            selectedDayID = dayID
-            draftStore = store.makeItineraryDraft()
-        }
-    }
- }
-
-private struct ItineraryDraftContents: View {
-    @ObservedObject var store: AppStore
-    @ObservedObject var draft: AppStore
-    let tripID: String
-    let dayID: String
-    let originalTrip: Trip?
-    @Binding var selectedDayID: String?
-    @Binding var editing: Bool
-    var embedded = false
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        Group {
-            if embedded { editorPage }
-            else { NavigationStack { editorPage } }
-        }
-        .onChange(of: editing) { _, value in if !value { dismiss() } }
-        .onAppear { if embedded { store.itineraryEditingDayID = selectedDayID ?? dayID } }
-        .onDisappear { if embedded { store.itineraryEditingDayID = nil } }
-        .onChange(of: selectedDayID) { _, id in
-            guard embedded else { return }
-            // Set the editing guard before publishing the map selection so navigation stays put.
-            store.itineraryEditingDayID = id
-            guard let id, store.dayID != id,
-                  let trip = store.trips.first(where: { $0.id == tripID }),
-                  let day = trip.days.first(where: { $0.id == id }) else { return }
-            store.select(trip: trip, day: day, focus: false)
-        }
-        .onChange(of: store.dayID) { _, id in
-            guard embedded, store.tripID == tripID, let id,
-                  draft.trips.first(where: { $0.id == tripID })?.days.contains(where: { $0.id == id }) == true else { return }
-            selectedDayID = id
-            store.itineraryEditingDayID = id
-        }
-    }
-
-    private var editorPage: some View {
-        Group {
-            if let day = draft.trips.first(where: { $0.id == tripID })?.days.first(where: { $0.id == (selectedDayID ?? dayID) }) {
-                DayContentsView(store: draft, day: day, showsDaySummary: true, showsEditingDone: false,
-                    isEditingWorkspace: true, editingPlaces: $editing)
-                    .id(day.id)
-                    .listStyle(.insetGrouped).scrollContentBackground(.hidden)
-                    .background(Color(uiColor: .systemBackground))
-                    .navigationTitle("编辑行程").navigationBarTitleDisplayMode(.inline)
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if let trip = draft.trips.first(where: { $0.id == tripID }) {
-                            editingDates(trip: trip, day: day)
-                        }
-                    }
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button { dismiss() } label: { Image(systemName: "xmark") }
-                                .buttonStyle(.plain).foregroundStyle(Color(uiColor: .label))
-                                .accessibilityLabel("关闭编辑行程")
-                                .accessibilityIdentifier("day-edit-close")
-                        }.journeyBareBackground
-
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("完成") {
-                                if let originalTrip, store.commitItineraryDraft(draft, original: originalTrip) { dismiss() }
-                            }.buttonStyle(.plain).foregroundStyle(Color(uiColor: .label)).tint(Color(uiColor: .label))
-                                .accessibilityIdentifier("day-edit-done")
-                        }.journeyBareBackground
-
-                    }
-            }
-        }.navigationBarBackButtonHidden()
-    }
-    private func editingDates(trip: Trip, day: TripDay) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) {
-                    ForEach(Array(trip.days.sorted { $0.date < $1.date }.enumerated()), id: \.element.id) { index, date in
-                        Button { selectedDayID = date.id } label: {
-                        VStack(spacing: 5) {
-                            Text("第 \(index + 1) 天").font(.caption).foregroundStyle(.secondary)
-                            Text(Date.fromDay(date.date), format: .dateTime.month(.defaultDigits).day())
-                                .font(.body).monospacedDigit()
-                            Capsule().fill(date.id == day.id ? Color.primary : .clear).frame(width: 40, height: 3)
-                        }.foregroundStyle(date.id == day.id ? .primary : .secondary)
-                            .frame(width: 84).padding(.vertical, 12).id(date.id)
-                            .accessibilityIdentifier("edit-day-date-\(date.id)")
-                        }.buttonStyle(.plain)
-                    }
-                }.padding(.horizontal, 20)
-            }.scrollIndicators(.hidden)
-                .onAppear { proxy.scrollTo(day.id, anchor: .center) }
-        }.background(Color(uiColor: .systemBackground))
-            .overlay(alignment: .top) { Divider() }
-            .overlay(alignment: .bottom) { Divider() }
     }
 }

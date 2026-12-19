@@ -420,8 +420,8 @@ struct HomeView: View {
         .sheet(isPresented: $deletingPanelDay) {
             if let day = store.day { DayDeletionView(store: store, day: day) }
         }
-        .sheet(item: Binding(get: { store.dayEditorDraft },
-            set: { store.dayEditorDraft = $0 })) { draft in
+        .sheet(item: Binding(get: { !store.dayMapBrowsing && !(sidebar && store.dayEditorDraft?.day != nil) ? store.dayEditorDraft : nil },
+            set: { if $0 == nil, !store.dayMapBrowsing, !(sidebar && store.dayEditorDraft?.day != nil) { store.dayEditorDraft = nil } })) { draft in
             JourneyDayEditor(store: store, draft: draft)
         }
         .fullScreenCover(isPresented: Binding(get: { aiPresented && mapEntered }, set: { if !$0 { aiPlanner.close() } })) {

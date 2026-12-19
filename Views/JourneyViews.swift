@@ -227,8 +227,8 @@ struct JourneyDaysContents: View {
                     TripEditorView(store: store, trip: trip).presentationDragIndicator(.visible)
                 }
             }
-            .sheet(item: Binding(get: { archiveColorIndex != nil && store.dayEditorDraft?.tripID == trip.id ? store.dayEditorDraft : nil },
-                set: { if $0 == nil, archiveColorIndex != nil, store.dayEditorDraft?.tripID == trip.id { store.dayEditorDraft = nil } })) { draft in
+            .sheet(item: Binding(get: { !store.dayMapBrowsing && archiveColorIndex != nil && store.dayEditorDraft?.tripID == trip.id ? store.dayEditorDraft : nil },
+                set: { if $0 == nil, !store.dayMapBrowsing, archiveColorIndex != nil, store.dayEditorDraft?.tripID == trip.id { store.dayEditorDraft = nil } })) { draft in
                 JourneyDayEditor(store: store, draft: draft)
             }
             .sheet(item: $deletion) { day in

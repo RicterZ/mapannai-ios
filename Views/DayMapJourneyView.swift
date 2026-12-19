@@ -73,47 +73,91 @@ struct DayMapDateStrip: View {
     let trip: Trip
     let day: TripDay
     var identifierPrefix = "day-map-date-"
+    var compact = false
     @ObservedObject var pagingProgress = DayPagingProgress()
     @State private var dateFrames: [Int: CGRect] = [:]
+    private static let weekdayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "EEE"
+        return formatter
+    }()
+    private static let dayNumberFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd"
+        return formatter
+    }()
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 18) {
+                HStack(spacing: compact ? 6 : 6) {
                     ForEach(Array(trip.days.sorted { $0.date < $1.date }.enumerated()), id: \.element.id) { index, date in
+                        let selected = date.id == day.id
+                        let parsed = Date.fromDay(date.date)
+                        let tint = Theme.color(date.colorIndex ?? index)
+                        let hasPlaces = !date.markerIds.isEmpty || !date.chains.isEmpty
                         Button {
                             guard date.id != day.id else { return }
                             store.select(trip: trip, day: date, focus: false)
                             store.beginDayMapBrowsing()
                         } label: {
-                            HStack(spacing: 5) {
-                                Text("第\(index + 1)天").font(.subheadline.weight(date.id == day.id ? .semibold : .regular))
-                                Text(JourneyDayCardContent.dateFormatter.string(from: Date.fromDay(date.date))).font(.caption)
-                            }.foregroundStyle(date.id == day.id ? .primary : .secondary)
-                                .frame(height: 44)
-                                .contentShape(Rectangle())
-                                .background(GeometryReader { geometry in
-                                    Color.clear.preference(key: DayDateFrames.self,
-                                        value: [index: geometry.frame(in: .named(identifierPrefix))])
-                                })
+                            Group {
+                                if compact {
+                                    HStack(spacing: 5) {
+                                        if selected || hasPlaces {
+                                            Circle()
+                                                .fill(selected ? tint : tint.opacity(0.85))
+                                                .frame(width: 5, height: 5)
+                                        }
+                                        Text("D\(index + 1) · \(Self.dayNumberFormatter.string(from: parsed))")
+                                            .font(.caption.weight(selected ? .semibold : .medium).monospacedDigit())
+                                    }
+                                    .foregroundStyle(selected ? Color(uiColor: .systemBackground) : Color(uiColor: .secondaryLabel))
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 28)
+                                    .background(selected ? Color(uiColor: .label) : Color.clear, in: Capsule())
+                                    .frame(height: 36)
+                                } else {
+                                    VStack(spacing: 2) {
+                                        Text(Self.weekdayFormatter.string(from: parsed))
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(selected ? Color(uiColor: .systemBackground).opacity(0.68) : Color(uiColor: .secondaryLabel))
+                                        Text(Self.dayNumberFormatter.string(from: parsed))
+                                            .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                                            .foregroundStyle(selected ? Color(uiColor: .systemBackground) : Color(uiColor: .label))
+                                        Circle()
+                                            .fill(selected ? tint : (hasPlaces ? tint.opacity(0.85) : Color.clear))
+                                            .frame(width: 4.5, height: 4.5)
+                                            .padding(.top, 1)
+                                    }
+                                    .frame(width: 44, height: 54)
+                                    .background {
+                                        if selected {
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(Color(uiColor: .label))
+                                                .shadow(color: Color.black.opacity(0.14), radius: 5, x: 0, y: 2)
+                                        }
+                                    }
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .background(GeometryReader { geometry in
+                                Color.clear.preference(key: DayDateFrames.self,
+                                    value: [index: geometry.frame(in: .named(identifierPrefix))])
+                            })
                         }.id(date.id).accessibilityIdentifier(identifierPrefix + date.id)
+                            .accessibilityLabel("第\(index + 1)天 \(JourneyDayCardContent.dateFormatter.string(from: parsed))")
                     }
                 }
+                .padding(.horizontal, compact ? 0 : 4)
+                .padding(.vertical, compact ? 0 : 9)
                 .coordinateSpace(name: identifierPrefix)
                 .onPreferenceChange(DayDateFrames.self) { dateFrames = $0 }
-                .overlay(alignment: .topLeading) {
-                    let dates = trip.days.sorted { $0.date < $1.date }
-                    let position = pagingProgress.position ?? Double(dates.firstIndex { $0.id == day.id } ?? 0)
-                    let centers = dates.indices.compactMap { dateFrames[$0].map { Double($0.midX) } }
-                    if centers.count == dates.count, let center = DayDateIndicator.center(position: position, centers: centers) {
-                        Capsule().fill(Color.primary).frame(width: 18, height: 3)
-                            .offset(x: center - 9, y: 41)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                }
-            }.scrollIndicators(.hidden)
+            }
+            .scrollIndicators(.hidden)
                 .onAppear { proxy.scrollTo(day.id, anchor: .center) }
                 .onChange(of: day.id) { _, id in proxy.scrollTo(id, anchor: .center) }
-        }.frame(height: 44).buttonStyle(.plain)
+        }.frame(height: compact ? 36 : 72).buttonStyle(.plain)
     }
 }
 
@@ -124,128 +168,164 @@ struct DayMapJourneyView: View {
     @State private var scrolledID: String?
     @State private var ready = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     private var stops: [DayMapStop] { store.day.map { DayMapJourney.stops(day: $0, markers: store.markers) } ?? [] }
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             if showsGrabber { Capsule().fill(Color(uiColor: .tertiaryLabel)).frame(width: 32, height: 4).padding(.top, 4) }
-            HStack(spacing: 4) {
+            HStack(spacing: 8) {
                 if let trip = store.trip, let day = store.day {
-                    DayMapDateStrip(store: store, trip: trip, day: day)
-
+                    DayMapDateStrip(store: store, trip: trip, day: day, compact: true)
                 }
                 Spacer(minLength: 0)
-            }.foregroundStyle(.primary).buttonStyle(.plain).padding(.horizontal, 20)
+            }.foregroundStyle(.primary).buttonStyle(.plain).padding(.horizontal, 16)
             if let day = store.day, !stops.isEmpty {
                 GeometryReader { geometry in
-                    let cardWidth = min(210, max(164, geometry.size.width * 0.49))
+                    let cardWidth = min(332, max(258, geometry.size.width - 54))
                     ScrollView(.horizontal) {
-                        LazyHStack(spacing: 0) {
+                        LazyHStack(spacing: 12) {
                             ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
-                                HStack(spacing: 0) {
-                                    placeCard(stop).frame(width: index == stops.count - 1 ? max(cardWidth, geometry.size.width - 40) : cardWidth)
-                                    if index + 1 < stops.count {
-                                        connection(after: stop, next: stops[index + 1], day: day).frame(width: 104)
-                                    }
-                                }.id(stop.id)
+                                let next = index + 1 < stops.count ? stops[index + 1] : nil
+                                placeCard(stop, next: next, day: day)
+                                    .frame(width: cardWidth)
+                                    .id(stop.id)
                             }
                         }.scrollTargetLayout()
-                            .padding(.trailing, 20)
-                    }.contentMargins(.leading, 20, for: .scrollContent)
-                        .scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
-                        .scrollPosition(id: $scrolledID, anchor: .leading)
-                        .mask {
-                            HStack(spacing: 0) {
-                                Color.black
-                                LinearGradient(colors: scrolledID == stops.last?.id ? [.black, .black] : [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24)
-                            }
-                        }
-                        .accessibilityIdentifier("day-map-chain")
-                        .onChange(of: scrolledID) { _, id in
-                            guard ready, let stop = stops.first(where: { $0.id == id }) else { return }
-                            store.focusDayMapMarker(stop.marker.id)
-                        }
-                        .task(id: day.id) {
-                            scrolledID = stops.first(where: { $0.marker.id == store.dayMapFocusID })?.id ?? stops.first?.id
-                            await Task.yield(); ready = true
-                        }
-                        .onChange(of: store.dayMapFocusID) { _, id in
-                            guard let stop = stops.first(where: { $0.marker.id == id }), scrolledID != stop.id else { return }
-                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { scrolledID = stop.id }
-                        }
-                }.frame(height: 66)
+                    }
+                    .contentMargins(.horizontal, 16, for: .scrollContent)
+                    .scrollIndicators(.hidden)
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollPosition(id: $scrolledID, anchor: .leading)
+                    .accessibilityIdentifier("day-map-chain")
+                    .onChange(of: scrolledID) { _, id in
+                        guard ready, let stop = stops.first(where: { $0.id == id }) else { return }
+                        store.focusDayMapMarker(stop.marker.id)
+                    }
+                    .task(id: day.id) {
+                        scrolledID = stops.first(where: { $0.marker.id == store.dayMapFocusID })?.id ?? stops.first?.id
+                        await Task.yield(); ready = true
+                    }
+                    .onChange(of: store.dayMapFocusID) { _, id in
+                        guard let stop = stops.first(where: { $0.marker.id == id }), scrolledID != stop.id else { return }
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { scrolledID = stop.id }
+                    }
+                }.frame(height: 108)
             } else {
-                Text("这一天还没有地点").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 66)
+                Text("这一天还没有地点").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 108)
             }
-        }.padding(.top, showsGrabber ? 0 : 14).padding(.bottom, 10)
+        }.padding(.top, showsGrabber ? 0 : 8).padding(.bottom, 10)
             .frame(height: DayMapPresentation.contentHeight, alignment: .top)
-            .background(Color(uiColor: .systemBackground))
+            .background(Color(uiColor: .systemGroupedBackground))
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).strokeBorder(Color(uiColor: .separator).opacity(0.2), lineWidth: 0.5))
             .accessibilityElement(children: .contain).accessibilityIdentifier("day-map-journey")
     }
-    private func placeCard(_ stop: DayMapStop) -> some View {
-        let focused = scrolledID == stop.id
-        return Button {
-            store.openDayMapPlaceDetails(stop.marker.id)
-        } label: {
-            HStack(spacing: 10) {
-                PlaceIconView(emoji: stop.marker.icon.emoji, size: 22)
-                    .frame(width: 38, height: 38)
-                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.16), lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(store.trip?.displayTitle(for: stop.marker) ?? stop.marker.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+    private func placeCard(_ stop: DayMapStop, next: DayMapStop?, day: TripDay) -> some View {
+        let focused = scrolledID == stop.id || (scrolledID == nil && stop.id == stops.first?.id)
+        let sortedDays = store.trip?.days.sorted { $0.date < $1.date } ?? []
+        let dayIndex = sortedDays.firstIndex { $0.id == day.id } ?? 0
+        let routeTint = Theme.color(day.colorIndex ?? dayIndex)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                store.openDayMapPlaceDetails(stop.marker.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 7) {
+                        if stop.routeIndex != nil {
+                            Text("\(stop.position + 1)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(routeTint)
+                                .frame(width: 20, height: 20)
+                                .background(routeTint.opacity(0.14), in: Circle())
+                        } else {
+                            PlaceIconView(emoji: stop.marker.icon.emoji, size: 16)
+                                .frame(width: 20, height: 20)
+                        }
+                        Text(store.trip?.displayTitle(for: stop.marker) ?? stop.marker.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let visit = stop.visit, let start = visit.startTime, !start.isEmpty {
+                            Text(start)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     if let address = stop.marker.content.address, !address.isEmpty {
-                        Text(address).font(.caption2).foregroundStyle(.secondary)
-                    }
-                    if let visit = stop.visit, !visit.summary.isEmpty {
-                        Text([visit.startTime, visit.durationMinutes.map { "停留" + RouteScheduleText.duration($0) }]
-                            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                }.lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
-            }.padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 66)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(focused ? Color(uiColor: .label).opacity(0.22) : Color(uiColor: .separator).opacity(0.18), lineWidth: focused ? 1 : 0.5)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }.buttonStyle(.plain).accessibilityIdentifier("day-map-stop-" + stop.marker.id)
-    }
-    @ViewBuilder private func connection(after stop: DayMapStop, next: DayMapStop, day: TripDay) -> some View {
-        if stop.routeIndex != nil, stop.routeIndex == next.routeIndex, next.position == stop.position + 1 {
-            VStack(spacing: 6) {
-                if let leg = stop.leg {
-                    HStack(spacing: 3) {
-                        TransportArtwork(mode: leg.mode, size: 13)
-                        Text(leg.serviceNumber.flatMap { $0.isEmpty ? nil : $0 } ?? leg.mode.label)
-                            .font(.caption2)
+                        Text(address)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
-                JourneyLinkArrow().stroke(Color(uiColor: .tertiaryLabel), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-                    .frame(height: 7)
-                if let leg = stop.leg, !leg.summary.isEmpty {
-                    Text(leg.summary).font(.caption2).monospacedDigit()
-                } else if let distance = DayMapJourney.distance(after: stop, next: next, day: day, routes: store.displayRoutes) {
-                    Text(distance).font(.caption2)
+                .padding(.top, 12).padding(.horizontal, 14).padding(.bottom, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("day-map-stop-" + stop.marker.id)
+
+            Divider().opacity(0.55).padding(.horizontal, 14)
+
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    nextStopSummary(after: stop, next: next, day: day)
                 }
-            }.lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary)
-                .padding(.horizontal, 6).accessibilityElement(children: .combine)
-        } else {
-            VStack(spacing: 6) {
-                Rectangle().fill(Color(uiColor: .separator)).frame(width: 1, height: 24)
-                Text(next.routeIndex.map { "路线 \($0 + 1)" } ?? "未安排").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                Button {
+                    var components = URLComponents(string: "https://maps.apple.com/")!
+                    components.queryItems = [
+                        URLQueryItem(name: "daddr", value: "\(stop.marker.coordinates.latitude),\(stop.marker.coordinates.longitude)"),
+                        URLQueryItem(name: "q", value: stop.marker.title)
+                    ]
+                    if let url = components.url { openURL(url) }
+                } label: {
+                    Text("导航")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                        .frame(minHeight: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("导航到\(stop.marker.title)")
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+        }
+        .frame(maxWidth: .infinity).frame(height: 104)
+        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: Color.black.opacity(focused ? 0.06 : 0.025), radius: focused ? 10 : 4, x: 0, y: 2)
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(focused ? 0.14 : 0.06), lineWidth: 0.5)
+                .allowsHitTesting(false)
         }
     }
-}
-private struct JourneyLinkArrow: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: 0, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-            path.move(to: CGPoint(x: rect.maxX - 4, y: rect.midY - 3)); path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)); path.addLine(to: CGPoint(x: rect.maxX - 4, y: rect.midY + 3))
+    @ViewBuilder private func nextStopSummary(after stop: DayMapStop, next: DayMapStop?, day: TripDay) -> some View {
+        if let next, stop.routeIndex != nil, stop.routeIndex == next.routeIndex, next.position == stop.position + 1 {
+            let nextTitle = store.trip?.displayTitle(for: next.marker) ?? next.marker.title
+            if let leg = stop.leg {
+                TransportArtwork(mode: leg.mode, size: 12)
+                let detail = [leg.serviceNumber.flatMap { $0.isEmpty ? nil : $0 } ?? leg.mode.label,
+                              leg.durationMinutes.map { RouteScheduleText.duration($0) } ?? DayMapJourney.distance(after: stop, next: next, day: day, routes: store.displayRoutes)]
+                    .compactMap { $0 }.joined(separator: " · ")
+                Text("\(detail) → \(nextTitle)").monospacedDigit()
+            } else if let distance = DayMapJourney.distance(after: stop, next: next, day: day, routes: store.displayRoutes) {
+                Image(systemName: "arrow.turn.down.right").font(.system(size: 10))
+                Text("下一站 \(nextTitle) · \(distance)").monospacedDigit()
+            } else {
+                Image(systemName: "arrow.turn.down.right").font(.system(size: 10))
+                Text("下一站 \(nextTitle)")
+            }
+        } else if let next {
+            Image(systemName: "flag").font(.system(size: 10))
+            Text(next.routeIndex.map { "随后切换至路线 \($0 + 1)" } ?? "随后：未安排地点")
+        } else {
+            Image(systemName: "checkmark.circle").font(.system(size: 10))
+            Text("当天最后一站")
         }
     }
 }

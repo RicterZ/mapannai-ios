@@ -306,48 +306,92 @@ struct RouteTransportRow: View {
     let distance: String?
     let tint: Color
     var editing = true
+    var interactive = false
     let action: () -> Void
+    private var canTap: Bool { editing || interactive }
+    private var isRichLeg: Bool {
+        guard let leg else { return false }
+        let hasService = !(leg.serviceNumber?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let hasNote = !(leg.note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        return hasService || hasNote || leg.mode != .walking
+    }
     var body: some View {
         Group {
-        if editing || leg != nil || distance != nil {
-        HStack(alignment: .center, spacing: 4) {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
-                if let leg { TransportArtwork(mode: leg.mode) }
-                else { Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary) }
-                Text([leg?.mode.label ?? (editing ? "安排交通" : "交通"), distance].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(.primary)
-                if let leg, let service = leg.serviceNumber, !service.isEmpty {
-                    Text(service).font(.caption.weight(.medium)).lineLimit(1)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .foregroundStyle(leg.mode.itineraryColor)
-                        .background(leg.mode.itineraryColor.opacity(0.16), in: Capsule())
-                        .accessibilityIdentifier("transport-service-tag")
-                }
-            }
-            let metadata = [leg?.startTime.map { $0 + " 出发" }, leg?.durationMinutes.map { "计划 " + RouteScheduleText.duration($0) }]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            if !metadata.isEmpty { Text(metadata).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
-            if let note = leg?.note, !note.isEmpty { ItineraryNote(text: note, allowsExpansion: false) }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-                if editing { Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 28)
+            if editing || leg != nil || distance != nil || interactive {
+                Button(action: { if canTap { action() } }) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .center, spacing: 6) {
+                            if let leg {
+                                TransportArtwork(mode: leg.mode, size: 14)
+                                Text(leg.mode.label)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(isRichLeg ? .primary : .secondary)
+                                if let service = leg.serviceNumber, !service.isEmpty {
+                                    Text(service)
+                                        .font(.caption2.weight(.semibold))
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .foregroundStyle(leg.mode.itineraryColor)
+                                        .background(leg.mode.itineraryColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                        .accessibilityIdentifier("transport-service-tag")
+                                }
+                                if let distance, !distance.isEmpty, !isRichLeg {
+                                    Text("· \(distance)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                            } else {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.tertiary)
+                                Text(distance ?? "添加交通")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .monospacedDigit()
+                            }
+                            Spacer(minLength: 6)
+                            let trailingMeta = [leg?.startTime, leg?.durationMinutes.map { RouteScheduleText.duration($0) }]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                            if !trailingMeta.isEmpty {
+                                Text(trailingMeta)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            if canTap {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.quaternary)
+                            }
+                        }
+                        if isRichLeg {
+                            let detail = [distance, leg?.note?.trimmingCharacters(in: .whitespacesAndNewlines)]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                            if !detail.isEmpty {
+                                Text(detail)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                    .padding(.leading, 20)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, isRichLeg ? 10 : 0)
+                    .padding(.vertical, isRichLeg ? 7 : 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(isRichLeg ? Color(uiColor: .secondarySystemBackground).opacity(0.85) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .contentShape(Rectangle())
                 }
-        }.padding(.horizontal, 12).padding(.vertical, 10)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.plain)
+                .disabled(!canTap)
+            }
         }
-        }
-            .contentShape(Rectangle())
-            .onTapGesture { if editing { action() } }
-            .accessibilityLabel(editing ? "编辑交通安排" : "交通安排")
-            .accessibilityIdentifier("transport-edit")
-            .accessibilityAction(named: "编辑交通安排") { if editing { action() } }
-            .padding(.leading, editing ? 0 : 33).padding(.top, editing ? 8 : 4).padding(.bottom, 12)
+        .accessibilityLabel(canTap ? "编辑交通安排" : "交通安排")
+        .accessibilityIdentifier("transport-edit")
+        .accessibilityAction(named: "编辑交通安排") { if canTap { action() } }
+        .padding(.bottom, 10)
     }
 }
 
