@@ -65,12 +65,12 @@ struct JourneyDaysContents: View {
             }
             Group {
             Section {
-                JourneyGuideMapCard(store: store, trip: trip, markers: store.markers) {
+                JourneyGuideMapCard(store: store, trip: trip, markers: store.markers, height: 176) {
                     showingGuide = true
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
             }
             Section {
                 JourneyActionGroup(compact: true) {
@@ -80,8 +80,19 @@ struct JourneyDaysContents: View {
                     Button { editing = true } label: { Label("编辑旅途", systemImage: "pencil") }
                         .accessibilityIdentifier("journey-edit-trip")
                 }.listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-
+                    .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+            }
+            if days.count > 1 {
+                Section {
+                    quickDayStrip(days: days) { target in
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                            reader.scrollTo(target.id, anchor: .top)
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                }
             }
 
             ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
@@ -102,9 +113,10 @@ struct JourneyDaysContents: View {
                     .accessibilityValue(photoTitles[day.id] ?? "")
                 Menu { dayActions(day) } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        .frame(width: 44, height: 40).contentShape(Rectangle())
                 }
+                .tint(Color(uiColor: .secondaryLabel))
                 .buttonStyle(.borderless)
                 .accessibilityLabel("第\(index + 1)天的操作")
                 .accessibilityIdentifier("journey-day-menu-\(day.id)")
@@ -112,7 +124,7 @@ struct JourneyDaysContents: View {
 
                     .id(day.id)
 
-                    .listRowInsets(EdgeInsets(top: 16, leading: 4, bottom: 16, trailing: 4))
+                    .listRowInsets(EdgeInsets(top: 10, leading: 4, bottom: 10, trailing: 4))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color(uiColor: .tertiarySystemFill).opacity(targetedDayID == day.id ? 1 : 0))
                     .animation(reduceMotion ? nil : .default, value: targetedDayID == day.id)
@@ -166,7 +178,7 @@ struct JourneyDaysContents: View {
             .scrollIndicators(.hidden)
             .scrollContentBackground(.hidden)
             .background(archiveColorIndex == nil ? Color(uiColor: .systemBackground) : Color.clear)
-            .listSectionSpacing(8)
+            .listSectionSpacing(6)
             .onPreferenceChange(NativeDayFrames.self) {
                 nativeDayFrames = $0
             }
@@ -260,9 +272,11 @@ struct JourneyDaysContents: View {
                                     .accessibilityIdentifier("journey-day-\(day.id)")
                                 Menu { dayActions(day) } label: {
                                     Image(systemName: "ellipsis").font(.body.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                                }.buttonStyle(.borderless)
+                                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                                        .frame(width: 44, height: 40).contentShape(Rectangle())
+                                }
+                                .tint(Color(uiColor: .secondaryLabel))
+                                .buttonStyle(.borderless)
                                     .accessibilityLabel("第\(index + 1)天的操作")
                                     .accessibilityIdentifier("journey-day-menu-\(day.id)")
                             }
@@ -282,6 +296,40 @@ struct JourneyDaysContents: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { landscapeAvailableHeight = $0 }
         .opacity(archiveContentVisible ? 1 : 0)
         .onPreferenceChange(ArchiveHeaderFrame.self) { if !$0.isEmpty { onArchiveHeaderFrame($0) } }
+    }
+
+    private func quickDayStrip(days: [TripDay], onJump: @escaping (TripDay) -> Void) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                    Button { onJump(day) } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color(uiColor: RouteLineAppearance.color(day.colorIndex ?? index)))
+                                .frame(width: 6, height: 6)
+                            Text("D\(index + 1)")
+                                .font(.caption.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(.primary)
+                            Text(JourneyDayCardContent.dateFormatter.string(from: Date.fromDay(day.date)))
+                                .font(.caption2).monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 11).padding(.vertical, 8)
+                        .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                        .overlay {
+                            Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("跳转到第\(index + 1)天")
+                    .accessibilityIdentifier("journey-quick-day-\(day.id)")
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+        .scrollIndicators(.hidden)
+        .accessibilityIdentifier("journey-quick-day-strip")
     }
 
     private var landscapeActions: some View {

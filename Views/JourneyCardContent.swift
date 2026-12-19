@@ -22,6 +22,10 @@ struct JourneyDaySummary {
     let routePreviews: [[String]]
     let unplannedPlaces: [String]
     let timing: String?
+    var displayTiming: String? {
+        guard let timing, !timing.isEmpty, timing != "0项时间安排" else { return nil }
+        return timing
+    }
     let transport: String?
     let count: Int
     let photos: [JourneyDayPhoto]
@@ -321,19 +325,20 @@ struct JourneyDayCardContent: View {
     var body: some View {
         let cachedPhoto = summary.coverURL.flatMap(JourneyPhotoCache.cachedImage(for:))
         let displayPhoto = photo ?? cachedPhoto
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { dayTitle; dateRule; date }
-                    VStack(alignment: .leading, spacing: 6) { dayTitle; date }
+                    HStack(spacing: 10) { dayTitle; dateRule; date }
+                    VStack(alignment: .leading, spacing: 4) { dayTitle; date }
                 }
-                Spacer(minLength: 8)
-                Color.clear.frame(width: 44, height: 34).accessibilityHidden(true)
+                Spacer(minLength: 6)
+                temperature
+                Color.clear.frame(width: 40, height: 34).accessibilityHidden(true)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                onChapterHeaderHeight(height + 16)
+                onChapterHeaderHeight(height + 12)
             }
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
             if let theme = summary.theme {
                 Text(theme).font(.title2.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
@@ -372,13 +377,13 @@ struct JourneyDayCardContent: View {
                 Text("还没有安排地点").font(.subheadline).foregroundStyle(.secondary)
             } else {
                 JourneyRoutePreview(summary: summary, expanded: sharing || expandsRoutePreview,
-                    scheduledDay: expandsRoutePreview ? day : nil,
+                    scheduledDay: day,
                     accentColor: Color(uiColor: RouteLineAppearance.color(day.colorIndex ?? index)))
             }
             if maximumCardHeight == nil { cardFooter }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
+            .padding(16)
             .modifier(JourneyCardHeightLimit(maximumHeight: maximumCardHeight, footer: cardFooter))
             .backgroundPreferenceValue(WeatherPhotoBounds.self) { bounds in
                 GeometryReader { geometry in
@@ -388,6 +393,11 @@ struct JourneyDayCardContent: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.primary)
@@ -432,15 +442,20 @@ struct JourneyDayCardContent: View {
         }
     }
     private var placeCount: some View {
-        Text("\(summary.count) 个地点" + (sharing ? "" : (summary.timing.map { " · " + $0 } ?? "")))
-            .font(.caption.weight(.medium)).foregroundStyle(Color(uiColor: .label).opacity(0.68))
+        let parts: [String] = [
+            "\(summary.count) 个地点",
+            sharing ? nil : summary.displayTiming
+        ].compactMap { $0 }
+        return Text(parts.joined(separator: " · "))
+            .font(.caption.weight(.medium)).monospacedDigit()
+            .foregroundStyle(Color(uiColor: .label).opacity(0.62))
             .fixedSize(horizontal: false, vertical: true)
     }
     @ViewBuilder private var temperature: some View {
         if let weather = shareWeather ?? dayWeather, weather.conditionName != nil || weather.temperatureRange != nil {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 if let condition = weather.conditionName {
-                    Text(condition).foregroundStyle(.primary)
+                    Text(condition).foregroundStyle(.secondary)
                 }
                 if let range = weather.temperatureRange {
                     Text(range).monospacedDigit().foregroundStyle(.secondary)
@@ -453,13 +468,9 @@ struct JourneyDayCardContent: View {
         }
     }
     private var cardFooter: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                placeCount
-                Spacer(minLength: 4)
-                temperature
-            }
-            VStack(alignment: .leading, spacing: 6) { placeCount; temperature }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            placeCount
+            Spacer(minLength: 0)
         }
     }
 
@@ -509,13 +520,16 @@ private struct JourneyRoutePreview: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private func stopTiming(_ stop: ChainStop?) -> some View {
-        Text(RouteScheduleText.summary(time: stop?.startTime,
-            duration: stop?.durationMinutes.flatMap { $0 > 0 ? $0 : nil }))
-            .font(.footnote).monospacedDigit().foregroundStyle(.primary)
+        let text = expanded
+            ? RouteScheduleText.summary(time: stop?.startTime, duration: stop?.durationMinutes.flatMap { $0 > 0 ? $0 : nil })
+            : (stop?.startTime ?? "")
+        return Text(text)
+            .font(expanded ? .footnote : .caption.weight(.medium)).monospacedDigit()
+            .foregroundStyle(expanded ? .primary : .secondary)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: expanded ? 16 : 12) {
             ForEach(Array(summary.routePreviews.prefix(expanded ? summary.routePreviews.count : 2).enumerated()), id: \.offset) { routeIndex, names in
                 VStack(alignment: .leading, spacing: 0) {
                     if summary.routePreviews.count > 1 {
@@ -524,20 +538,23 @@ private struct JourneyRoutePreview: View {
                     let shown = Array(names.prefix(expanded ? names.count : 3))
                     ForEach(Array(shown.enumerated()), id: \.offset) { index, name in
                         HStack(alignment: .top, spacing: 12) {
+                            let visit = scheduledDay?.scheduledRoute(at: routeIndex)?.stops
+                            let stop = visit.flatMap { $0.indices.contains(index) ? $0[index] : nil }
                             VStack(spacing: 0) {
-                                Circle().fill(accentColor)
-                                    .frame(width: 7, height: 7).padding(.top, 6)
-                                Rectangle().fill(accentColor.opacity(0.32)).frame(width: 1.5)
+                                Circle()
+                                    .fill(accentColor)
+                                    .frame(width: stop?.isHighlight == true ? 8.5 : 7, height: stop?.isHighlight == true ? 8.5 : 7)
+                                    .padding(.top, 5.5)
+                                Rectangle().fill(accentColor.opacity(0.28)).frame(width: 1.5)
                                     .opacity(index < shown.count - 1 || names.count > shown.count ? 1 : 0)
                             }.frame(width: 10).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 9) {
-                                let visit = scheduledDay?.scheduledRoute(at: routeIndex)?.stops
-                                let stop = visit.flatMap { $0.indices.contains(index) ? $0[index] : nil }
-                                let timing = RouteScheduleText.summary(time: stop?.startTime,
-                                    duration: stop?.durationMinutes.flatMap { $0 > 0 ? $0 : nil })
+                            VStack(alignment: .leading, spacing: expanded ? 9 : 6) {
+                                let timing = expanded
+                                    ? RouteScheduleText.summary(time: stop?.startTime, duration: stop?.durationMinutes.flatMap { $0 > 0 ? $0 : nil })
+                                    : (stop?.startTime ?? "")
                                 ViewThatFits(in: .horizontal) {
                                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                        Text(name).font(.subheadline).foregroundStyle(.primary)
+                                        Text(name).font(.subheadline.weight(stop?.isHighlight == true ? .semibold : .regular)).foregroundStyle(.primary)
                                             .fixedSize(horizontal: true, vertical: false)
                                         Spacer(minLength: 0)
                                         if !timing.isEmpty { stopTiming(stop).fixedSize(horizontal: true, vertical: false) }
@@ -545,7 +562,7 @@ private struct JourneyRoutePreview: View {
                                     .frame(maxWidth: .infinity)
                                     .fixedSize(horizontal: false, vertical: true)
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(name).font(.subheadline).foregroundStyle(.primary)
+                                        Text(name).font(.subheadline.weight(stop?.isHighlight == true ? .semibold : .regular)).foregroundStyle(.primary)
                                             .lineLimit(expanded || typeSize.isAccessibilitySize ? nil : 2)
                                         if !timing.isEmpty {
                                             stopTiming(stop)
@@ -553,7 +570,7 @@ private struct JourneyRoutePreview: View {
                                         }
                                     }
                                 }
-                                if let leg = scheduledDay?.scheduledRoute(at: routeIndex)?.leg(at: index) {
+                                if expanded, let leg = scheduledDay?.scheduledRoute(at: routeIndex)?.leg(at: index) {
                                     HStack(alignment: .top, spacing: 6) {
                                         Image(systemName: leg.mode.symbol)
                                         let transport = [leg.mode.label, leg.serviceNumber]
@@ -572,7 +589,7 @@ private struct JourneyRoutePreview: View {
                                         .padding(.vertical, 6)
                                 }
                             }
-                            .padding(.bottom, index < shown.count - 1 || names.count > shown.count ? 16 : 0)
+                            .padding(.bottom, index < shown.count - 1 || names.count > shown.count ? (expanded ? 16 : 12) : 0)
                         }.fixedSize(horizontal: false, vertical: true)
                     }
                     if names.count > shown.count {
