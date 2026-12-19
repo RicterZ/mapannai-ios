@@ -5,7 +5,6 @@ struct SettingsView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var aiPlanner: AIPlannerStore
     @Environment(\.dismiss) private var dismiss
-    @ScaledMetric(relativeTo: .title2) private var headingSize = 22
     @State private var url = ""
     @State private var token = ""
     @State private var localError: String?
@@ -18,7 +17,7 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 24) {
                         mapPreferences
                         serviceConnection.id("settings-service")
                         group("AI 助手") {
@@ -27,7 +26,7 @@ struct SettingsView: View {
                         privacy
                         about
                     }
-                    .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 32)
+                    .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 32)
                     .frame(maxWidth: 560).frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("settings-scroll")
@@ -161,9 +160,18 @@ struct SettingsView: View {
     }
 
     private var about: some View {
-        group("关于") {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        let versionLabel = [version, build.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
+        return group("关于") {
             card {
-                Text("MapAnNai").font(.title3.weight(.semibold)).padding(.vertical, 4)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("MapAnNai").font(.headline)
+                    Spacer(minLength: 8)
+                    if !versionLabel.isEmpty {
+                        Text(versionLabel).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }.padding(.vertical, 2)
                 Divider()
                 Link(destination: TripWeatherService.attributionURL) {
                     linkRow("天气数据：Open-Meteo")
@@ -181,25 +189,34 @@ struct SettingsView: View {
                     Text("开源许可")
                     Spacer()
                     Text("MIT").foregroundStyle(.secondary)
-                }.frame(minHeight: 44).accessibilityElement(children: .combine)
+                }.frame(minHeight: 40).accessibilityElement(children: .combine)
                     .accessibilityIdentifier("about-license")
             }
         }
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: headingSize, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
                 .accessibilityAddTraits(.isHeader)
             content()
         }
     }
 
     private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12, content: content)
-            .font(.body).padding(.vertical, 8)
+        VStack(alignment: .leading, spacing: 10, content: content)
+            .font(.body)
+            .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
     }
 
     private func linkRow(_ title: String) -> some View {
@@ -208,7 +225,7 @@ struct SettingsView: View {
             Spacer(minLength: 8)
             Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
-        }.frame(minHeight: 44).contentShape(Rectangle())
+        }.frame(minHeight: 40).contentShape(Rectangle())
     }
 
     private func saveAndClose() {

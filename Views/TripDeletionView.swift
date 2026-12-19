@@ -45,49 +45,67 @@ struct DeletionConfirmationView: View {
     @State private var deleting = false
 
     var body: some View {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
-                        Image(systemName: "trash").font(.subheadline)
-                        Text("移除行程").font(.caption)
-                    }.foregroundStyle(.secondary)
-                    Text(title).font(.title2.weight(.semibold))
+                        Image(systemName: "trash")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.red)
+                            .frame(width: 30, height: 30)
+                            .background(Color.red.opacity(0.10), in: Circle())
+                        Text("移除行程").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    Text(title).font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(message).font(.body).foregroundStyle(.secondary)
+                    Text(message).font(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Divider()
-                ForEach(choices) { choice in
-                    Button(role: .destructive) {
-                        deleting = true
-                        dismiss()
-                        choice.action()
-                    } label: {
-                        Text(choice.title).font(.body.weight(.medium))
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(.red)
-                        .accessibilityIdentifier("delete-\(kind)-\(choice.id)")
+                if !choices.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
+                            if index > 0 { Divider().padding(.leading, 14) }
+                            Button(role: .destructive) {
+                                deleting = true
+                                dismiss()
+                                choice.action()
+                            } label: {
+                                Text(choice.title).font(.body.weight(.medium))
+                                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                    .padding(.horizontal, 14)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).foregroundStyle(.red)
+                                .accessibilityIdentifier("delete-\(kind)-\(choice.id)")
+                        }
+                    }
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 if offersExclusiveMarkers {
                 Button { deleteExclusiveMarkers.toggle() } label: {
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: deleteExclusiveMarkers ? "checkmark.circle.fill" : "circle")
                             .font(.title3).foregroundStyle(deleteExclusiveMarkers ? Color.primary : Color.secondary)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("同时删除独占地点").font(.body).foregroundStyle(.primary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("同时删除独占地点").font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                             Text("其他行程或保留笔记引用的地点会保留。删除整旅时，也包含仅被该旅笔记引用的独占地点。")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
-                    }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .padding(14)
+                    .frame(minHeight: 44)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }.buttonStyle(.plain)
                     .accessibilityValue(deleteExclusiveMarkers ? "已选" : "未选")
                     .accessibilityIdentifier("delete-\(kind)-markers")
                 }
                 HStack(spacing: 12) {
                     Button { dismiss() } label: {
-                        Text("取消").font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52)
+                        Text("取消").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)
                             .foregroundStyle(.primary)
                             .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                     }.buttonStyle(.plain)
@@ -99,7 +117,7 @@ struct DeletionConfirmationView: View {
                         dismiss()
                         action(includeMarkers)
                     } label: {
-                        Text(title).font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 52)
+                        Text(title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)
                             .foregroundStyle(.white).background(Color.red, in: Capsule())
                     }.buttonStyle(.plain).accessibilityIdentifier("confirm-delete-\(kind)")
                     }
@@ -187,8 +205,13 @@ struct AppAlertCard: View {
                     }.buttonStyle(.plain)
                 }
             }
-        }.background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 22))
-            .clipShape(RoundedRectangle(cornerRadius: 22)).frame(maxWidth: 340)
+        }.background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.24), lineWidth: 0.5)
+            }
+            .shadow(color: .black.opacity(0.14), radius: 20, y: 8)
+            .frame(maxWidth: 340)
             .accessibilityIdentifier("app-alert-card")
     }
 }
@@ -197,7 +220,7 @@ extension View {
                   onDismiss: @escaping () -> Void = {}, actions: [AppAlertAction]) -> some View {
         fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
             ZStack {
-                Color.clear.ignoresSafeArea()
+                Color.black.opacity(0.28).ignoresSafeArea()
                 AppAlertCard(title: title, symbol: symbol, message: message, actions: actions).padding(24)
             }.presentationBackground(.clear)
         }

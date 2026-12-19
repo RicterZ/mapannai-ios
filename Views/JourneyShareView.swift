@@ -58,23 +58,46 @@ struct JourneyShareView: View {
     private var days: [TripDay] { trip.days.sorted { ($0.date, $0.id) < ($1.date, $1.id) } }
     private var summaries: [JourneyDaySummary] { JourneyDaySummary.chapters(days: days, markers: markers, trip: trip) }
     private var poster: some View { poster(images: images, weather: weather) }
+    private var formattedDateRange: String {
+        let start = (days.first?.date ?? trip.startDate).replacingOccurrences(of: "-", with: ".")
+        let end = (days.last?.date ?? trip.endDate).replacingOccurrences(of: "-", with: ".")
+        let span: String
+        if start.isEmpty { span = "" }
+        else if end.isEmpty || start == end { span = start }
+        else if start.prefix(4) == end.prefix(4) { span = "\(start) – \(end.dropFirst(5))" }
+        else { span = "\(start) – \(end)" }
+        let placeCount = trip.referencedMarkerIDs.count
+        return [span, "\(days.count) 天", placeCount > 0 ? "\(placeCount) 处" : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
     private func poster(images: [URL: UIImage], weather: [String: TripDayWeather]) -> some View {
-        VStack(alignment: .leading, spacing: 28) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(trip.name).font(.largeTitle.bold())
-                Text("\(days.first?.date ?? "") — \(days.last?.date ?? "") · \(days.count)天")
-                    .font(.caption).foregroundStyle(.secondary)
-            }.padding(.bottom, 8)
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(alignment: .center, spacing: 14) {
+                PlaceIconView(emoji: trip.emoji ?? "✈️", size: 24)
+                    .frame(width: 44, height: 44)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(trip.name).font(.title2.weight(.bold)).foregroundStyle(.primary)
+                    Text(formattedDateRange)
+                        .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, 4)
             let chapters = summaries
             ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
                 JourneyDayCardContent(day: day, index: index, summary: chapters[index], loadPhotos: false,
                     loadWeather: false, sharing: true, sharePhotos: images, shareWeather: weather[day.id])
             }
-            Text("MapAnNai · 我的旅途").font(.caption2).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity).padding(.top, 4)
+            HStack(spacing: 6) {
+                Rectangle().fill(Color(uiColor: .separator).opacity(0.45)).frame(width: 18, height: 0.5)
+                Text("MapAnNai · 我的旅途").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                Rectangle().fill(Color(uiColor: .separator).opacity(0.45)).frame(width: 18, height: 0.5)
+            }
+            .frame(maxWidth: .infinity).padding(.top, 4)
         }
         .padding(24).frame(width: 390)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color.white)
         .environment(\.colorScheme, .light)
         .environment(\.dynamicTypeSize, .large)
     }
@@ -82,25 +105,66 @@ struct JourneyShareView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if loading { ProgressView("正在准备照片…").padding(32) }
-                poster
-                if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding() }
+                VStack(spacing: 16) {
+                    if loading {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在准备长图…").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .padding(.top, 12)
+                    }
+                    poster
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5)
+                        }
+                        .shadow(color: .black.opacity(0.08), radius: 14, y: 5)
+                    if let error {
+                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center).padding(.horizontal, 16)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 20)
+                .frame(maxWidth: .infinity)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color(uiColor: .systemBackground))
+            .safeAreaInset(edge: .bottom) {
+                if let file {
+                    ShareLink(item: file) {
+                        Label("分享长图", systemImage: "square.and.arrow.up")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color(uiColor: .label), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .frame(maxWidth: 430).frame(maxWidth: .infinity)
+                    .background(.ultraThinMaterial)
+                }
+            }
             .navigationTitle("分享旅途").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).foregroundStyle(Color(uiColor: .label))
-                        .accessibilityLabel("关闭")
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.system(size: 18, weight: .regular))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Color(uiColor: .label))
+                    .accessibilityLabel("关闭")
                 }.journeyBareBackground
                 ToolbarItem(placement: .primaryAction) {
                     if let file {
-                        ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }
-                            .buttonStyle(.plain).foregroundStyle(Color(uiColor: .label))
-                            .accessibilityLabel("分享长图")
+                        ShareLink(item: file) {
+                            Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .regular))
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Color(uiColor: .label))
+                        .accessibilityLabel("分享长图")
                     }
-                    else { ProgressView() }
+                    else { ProgressView().frame(width: 44, height: 44) }
                 }.journeyBareBackground
             }
             .task { await prepare() }

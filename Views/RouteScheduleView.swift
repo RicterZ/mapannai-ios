@@ -89,21 +89,31 @@ struct RouteScheduleEditor: View {
                 }
     }
     private var scheduleFields: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 18) {
         if request.isTransport {
-            transportModes
-            HStack(spacing: 16) {
-                Text("线路 / 车次")
-                TextField("选填", text: $serviceNumber)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityIdentifier("schedule-service")
-            }.frame(minHeight: 44).padding(.top, 12)
-                .overlay(alignment: .bottom) { Divider() }
+            VStack(alignment: .leading, spacing: 14) {
+                transportModes
+                Divider()
+                HStack(spacing: 16) {
+                    Text("线路 / 车次")
+                    TextField("选填", text: $serviceNumber)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityIdentifier("schedule-service")
+                }.frame(minHeight: 40)
+            }
+            .padding(14)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
         }
-        Toggle(request.isTransport ? "重点行程" : "重点地点", isOn: $isHighlight)
-            .accessibilityIdentifier("schedule-highlight")
-        if !request.isTransport { Divider() }
         VStack(spacing: 0) {
+            Toggle(request.isTransport ? "重点行程" : "重点地点", isOn: $isHighlight)
+                .frame(minHeight: 48)
+                .accessibilityIdentifier("schedule-highlight")
+            Divider()
             HStack(spacing: 12) {
                 Text(request.isTransport ? "出发时间" : "游览时间")
                 Spacer(minLength: 0)
@@ -117,9 +127,9 @@ struct RouteScheduleEditor: View {
                 }
                 Menu {
                     Button(timeEnabled ? "清除时间" : "设置时间") { timeEnabled.toggle() }
-                } label: { Image(systemName: "clock").font(.footnote).foregroundStyle(.primary) }
+                } label: { Image(systemName: "clock").font(.footnote).foregroundStyle(.secondary) }
                     .accessibilityLabel("时间选项")
-            }.frame(minHeight: 58)
+            }.frame(minHeight: 52)
             Divider()
             HStack(spacing: 8) {
                 Text(request.isTransport ? "预计时长" : "游玩时长")
@@ -128,28 +138,40 @@ struct RouteScheduleEditor: View {
                     .multilineTextAlignment(.trailing).frame(width: 72)
                     .accessibilityIdentifier("schedule-duration")
                 Text("分钟").foregroundStyle(.secondary)
-            }.frame(minHeight: 58)
+            }.frame(minHeight: 52)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 4)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                .allowsHitTesting(false)
         }
         }.frame(maxWidth: .infinity, alignment: .topLeading)
     }
     private var scheduleNotes: some View {
-        VStack(alignment: .leading, spacing: 22) {
-        if !landscapeEditor { Divider() }
-        VStack(alignment: .leading, spacing: 12) {
-            Text("备注").font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("备注").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
             TextField(request.isTransport ? "站台、集合点或其他提醒" : "入口、预约或其他提醒", text: $note, axis: .vertical)
                 .lineLimit(5...8)
-                .padding(12)
+                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
                 .accessibilityIdentifier("schedule-note")
         }
         Text("按行程当天的当地时间填写")
-            .font(.caption).foregroundStyle(.tertiary)
+            .font(.caption).foregroundStyle(.tertiary).padding(.horizontal, 4)
         if let error { Text(error).font(.footnote).foregroundStyle(.red).accessibilityIdentifier("schedule-error") }
         if leg != nil || (!request.isTransport && (!stop.summary.isEmpty || stop.note != nil || stop.isHighlight == true)) {
             Button("清除安排", role: .destructive) { save(clear: true) }
-                .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48)
+                .background(Color.red.opacity(0.08), in: Capsule())
                 .accessibilityIdentifier("schedule-clear")
         }
         }.frame(maxWidth: .infinity, alignment: .topLeading)
@@ -174,15 +196,22 @@ struct RouteScheduleEditor: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 5), spacing: 8) {
             ForEach(TransportMode.allCases) { option in
                 Button { mode = option } label: {
-                    VStack(spacing: 9) {
-                        Image(systemName: option.symbol).font(.system(size: 22, weight: .regular))
-                            .frame(height: 26)
-                        Text(option.label).font(.caption)
-                    }.frame(maxWidth: .infinity, minHeight: 64)
+                    VStack(spacing: 7) {
+                        Image(systemName: option.symbol).font(.system(size: 20, weight: .regular))
+                            .frame(height: 24)
+                        Text(option.label).font(.caption.weight(mode == option ? .semibold : .regular))
+                    }.frame(maxWidth: .infinity, minHeight: 62)
                         .foregroundStyle(mode == option ? Color(uiColor: .label) : Color(uiColor: .secondaryLabel))
-                        .background(mode == option ? Color(uiColor: .quaternarySystemFill) : .clear,
-                            in: RoundedRectangle(cornerRadius: 10))
-                        .contentShape(RoundedRectangle(cornerRadius: 10))
+                        .background(mode == option ? Color(uiColor: .systemBackground) : .clear,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            if mode == option {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Color(uiColor: .separator).opacity(0.28), lineWidth: 0.75)
+                            }
+                        }
+                        .shadow(color: mode == option ? .black.opacity(0.06) : .clear, radius: 4, y: 1)
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }.buttonStyle(.plain).accessibilityLabel(option.label)
                     .accessibilityAddTraits(mode == option ? .isSelected : [])
                     .accessibilityIdentifier("schedule-mode-\(option.rawValue)")
