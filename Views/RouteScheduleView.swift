@@ -336,9 +336,10 @@ struct RouteTransportRow: View {
                     .frame(width: 20, height: 28)
                     .contentShape(Rectangle())
                 }
-        }.padding(12)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
+        }.padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         }
             .contentShape(Rectangle())

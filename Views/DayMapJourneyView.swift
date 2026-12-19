@@ -180,14 +180,19 @@ struct DayMapJourneyView: View {
             .frame(height: DayMapPresentation.contentHeight, alignment: .top)
             .background(Color(uiColor: .systemBackground))
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
+            .overlay(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).strokeBorder(Color(uiColor: .separator).opacity(0.2), lineWidth: 0.5))
             .accessibilityElement(children: .contain).accessibilityIdentifier("day-map-journey")
     }
     private func placeCard(_ stop: DayMapStop) -> some View {
-        Button {
+        let focused = scrolledID == stop.id
+        return Button {
             store.openDayMapPlaceDetails(stop.marker.id)
         } label: {
-            HStack(spacing: 8) {
-                PlaceIconView(emoji: stop.marker.icon.emoji, size: 28)
+            HStack(spacing: 10) {
+                PlaceIconView(emoji: stop.marker.icon.emoji, size: 22)
+                    .frame(width: 38, height: 38)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.16), lineWidth: 0.5))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(store.trip?.displayTitle(for: stop.marker) ?? stop.marker.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     if let address = stop.marker.content.address, !address.isEmpty {
@@ -200,9 +205,12 @@ struct DayMapJourneyView: View {
                     }
                 }.lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 66)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(uiColor: .separator).opacity(0.25), lineWidth: 0.5) }
-                .contentShape(RoundedRectangle(cornerRadius: 12))
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(focused ? Color(uiColor: .label).opacity(0.22) : Color(uiColor: .separator).opacity(0.18), lineWidth: focused ? 1 : 0.5)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }.buttonStyle(.plain).accessibilityIdentifier("day-map-stop-" + stop.marker.id)
     }
     @ViewBuilder private func connection(after stop: DayMapStop, next: DayMapStop, day: TripDay) -> some View {

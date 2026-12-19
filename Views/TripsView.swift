@@ -254,11 +254,13 @@ struct DayContentsView: View {
     @State private var transferRequest: DayPlaceTransferRequest?
     @State private var deletingPlaces: Set<DayPlaceReference> = []
     private var summaryHeader: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             if let title = day.title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(title).font(.system(size: dayTitleSize, weight: .semibold)).foregroundStyle(.primary)
+                Text(title).font(.system(size: dayTitleSize, weight: .bold)).foregroundStyle(.primary)
             }
-            Text("\(day.markerIds.count) 个地点 · \(day.chains.count) 条路线").font(.caption).foregroundStyle(.secondary)
+            Text("\(day.markerIds.count) 个地点 · \(day.chains.count) 条路线")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 16)
             .accessibilityIdentifier("day-detail-summary")
@@ -290,7 +292,7 @@ struct DayContentsView: View {
                                 .padding(.bottom, position == chain.count - 1 ? 8 : 0)
                                 .background {
                                     RouteSequenceLine(first: position == 0, last: position == chain.count - 1)
-                                        .stroke(routeTint.opacity(0.24), lineWidth: 1)
+                                        .stroke(routeTint.opacity(0.32), lineWidth: 1.5)
                                         .allowsHitTesting(false).accessibilityHidden(true)
                                 }
                                 .listRowBackground(Color(uiColor: .systemBackground))
@@ -303,7 +305,7 @@ struct DayContentsView: View {
                                     transportRow(chain: chain, index: index, position: position)
                                         .background {
                                             RouteSequenceLine(first: false, last: false)
-                                                .stroke(routeTint.opacity(0.24), lineWidth: 1)
+                                                .stroke(routeTint.opacity(0.32), lineWidth: 1.5)
                                                 .allowsHitTesting(false).accessibilityHidden(true)
                                         }
                                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
@@ -345,22 +347,36 @@ struct DayContentsView: View {
                 .listRowSeparator(.hidden)
             if !editingPlaces {
             Section {
-                HStack(spacing: 18) {
-                    Button { store.beginAddingPlace(to: day) } label: { Label("添加地点", systemImage: "plus").frame(minHeight: 48).contentShape(Rectangle()) }
-                        .accessibilityIdentifier("day-search-add-place")
-                    Button { beginPlaceEditing() } label: { Label("编辑模式", systemImage: "slider.horizontal.3").frame(minHeight: 48).contentShape(Rectangle()) }
-                        .accessibilityIdentifier("day-edit-places")
+                HStack(spacing: 10) {
+                    Button { store.beginAddingPlace(to: day) } label: {
+                        Label("添加地点", systemImage: "plus")
+                            .padding(.horizontal, 14).frame(height: 38)
+                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+                            .frame(minHeight: 48).contentShape(Rectangle())
+                    }.accessibilityIdentifier("day-search-add-place")
+                    Button { beginPlaceEditing() } label: {
+                        Label("编辑模式", systemImage: "slider.horizontal.3")
+                            .padding(.horizontal, 14).frame(height: 38)
+                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+                            .frame(minHeight: 48).contentShape(Rectangle())
+                    }.accessibilityIdentifier("day-edit-places")
                     Button { chainEditor = ChainEditRequest(day: day, index: nil, ids: []) } label: {
-                        Label("新建路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath").frame(minHeight: 48).contentShape(Rectangle())
+                        Label("新建路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                            .padding(.horizontal, 14).frame(height: 38)
+                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+                            .frame(minHeight: 48).contentShape(Rectangle())
                     }
                 }
                 .buttonStyle(.plain)
                 .labelStyle(.titleAndIcon)
-                .font(.subheadline.weight(.medium))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color(uiColor: .label))
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 8, trailing: 0))
             }.font(.body)
             }
 
@@ -629,13 +645,22 @@ struct DayContentsView: View {
 
     private func routeHeader(index: Int, chain: [String]) -> some View {
                     HStack(spacing: 0) {
-                        HStack(alignment: .top, spacing: 9) {
+                        HStack(alignment: .center, spacing: 9) {
+                            Circle()
+                                .fill(routeTint)
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
                             ViewThatFits(in: .horizontal) {
                                 HStack(alignment: .firstTextBaseline) {
                                     Text("路线 \(index + 1)").font(.body.weight(.semibold)).foregroundStyle(.primary).fixedSize()
                                     Spacer(minLength: 8)
                                     if !editingPlaces {
-                                        Text("\(chain.count) 个地点").font(.caption).foregroundStyle(.secondary).fixedSize()
+                                        Text("\(chain.count) 个地点")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 8).padding(.vertical, 3)
+                                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                            .fixedSize()
                                     }
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
@@ -647,7 +672,7 @@ struct DayContentsView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.leading, 16)
+                        .padding(.leading, 8)
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("route-heading-\(index)")
@@ -783,7 +808,8 @@ private struct RoutePlaceSelectionButton: View {
             RouteOrdinalLabel(store: store, dayID: dayID, routeIndex: routeIndex, markerID: marker.id, visitID: stop?.id, tint: tint)
                     .frame(width: 24, height: 24)
                     .background(Color(uiColor: .systemBackground), in: Circle())
-                    .overlay { Circle().stroke(Color(uiColor: .separator), lineWidth: 0.7) }
+                    .overlay { Circle().fill(tint.opacity(0.12)) }
+                    .overlay { Circle().stroke(tint.opacity(0.38), lineWidth: 1) }
                     .opacity(editing ? 0 : 1)
                     .accessibilityHidden(editing)
             } else {
@@ -797,8 +823,9 @@ private struct RoutePlaceSelectionButton: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .center, spacing: 8) {
-                            PlaceIconView(emoji: marker.icon.emoji, size: editing ? 24 : identityHeight)
-                                .frame(width: editing ? 24 : identityHeight, height: editing ? 24 : identityHeight)
+                            PlaceIconView(emoji: marker.icon.emoji, size: editing ? 22 : 24)
+                                .frame(width: editing ? 28 : identityHeight, height: editing ? 28 : identityHeight)
+                                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             Group {
                                 if editing {
                                     Text(scopedTitle).font(.body.weight(.semibold)).lineLimit(2)
@@ -836,7 +863,8 @@ private struct RoutePlaceSelectionButton: View {
                                         .clipped().allowsHitTesting(false)
                                 }.allowsHitTesting(false)
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
                     }
                     if let note = stop?.note, !note.isEmpty { ItineraryNote(text: note, allowsExpansion: false, collapsedLineLimit: 3) }
                 }
@@ -885,7 +913,8 @@ private struct RoutePlaceSelectionButton: View {
                 }.monospacedDigit().fixedSize()
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .frame(minWidth: 44, minHeight: informationHeight, alignment: .center)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
                     .contentShape(Rectangle())
             }.allowsHitTesting(false).accessibilityLabel("游览安排")
                 .accessibilityIdentifier("\(accessibilityPrefix)-schedule-\(marker.id)").accessibilityValue(stop.summary)
@@ -932,7 +961,8 @@ private struct DayEditingActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(enabled ? 1 : 0.35)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -1054,7 +1084,10 @@ struct ChainEditorView: View {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         TextField("搜索当天地点", text: $query).focused($searchFocused)
                             .accessibilityIdentifier("chain-candidate-search")
-                    }.padding(.vertical, 6).deleteDisabled(true).moveDisabled(true)
+                    }.padding(.horizontal, 12).padding(.vertical, 10)
+                        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+                        .padding(.vertical, 4).deleteDisabled(true).moveDisabled(true)
                     ForEach(candidates) { marker in
                         Button { visits.append(ChainStop(id: "stop_" + UUID().uuidString, markerId: marker.id)); searchFocused = false } label: {
                             HStack(spacing: 12) {
@@ -1064,9 +1097,10 @@ struct ChainEditorView: View {
                                         Text(address).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: "plus").font(.system(size: 16))
-                                    .frame(width: 32, height: 32)
-                                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
+                                Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
+                                    .frame(width: 34, height: 34)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                    .overlay(Circle().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
                             }.foregroundStyle(.primary).padding(.vertical, 8).contentShape(Rectangle())
                         }.buttonStyle(.plain).deleteDisabled(true).moveDisabled(true)
                             .accessibilityIdentifier("chain-add-marker-\(marker.id)")
@@ -1594,7 +1628,14 @@ struct DayPlaceTransferPicker: View {
                     HStack(alignment: .center) {
                         JourneyEditorHeading(title: "选择日期")
                         Spacer()
-                        Button(action: onCancel) { Image(systemName: "xmark").font(.body).frame(width: 44, height: 44) }
+                        Button(action: onCancel) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 36, height: 36)
+                                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                .frame(width: 44, height: 44)
+                        }
                             .buttonStyle(.plain).accessibilityLabel("取消").accessibilityIdentifier("transfer-day-cancel")
                     }
                     Text("\(request.references?.count ?? request.ids.count) 次访问 · \(request.copy ? "保留原日期的安排" : "移出原日期的安排")")
@@ -1603,28 +1644,28 @@ struct DayPlaceTransferPicker: View {
                         Text("旅途只有一天，延长旅途后可选择其他日期。")
                             .font(.body).foregroundStyle(.secondary)
                     }
+                    VStack(spacing: 10) {
                     ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
                         if request.copy || day.id != request.source.id {
+                            let selected = destinationID == day.id
                             Button { destinationID = day.id } label: {
                                 HStack(spacing: 14) {
-                                    Image(systemName: destinationID == day.id ? "checkmark.circle.fill" : "circle")
-                                        .font(.title2).foregroundStyle(destinationID == day.id ? Color(uiColor: .label) : Color(uiColor: .tertiaryLabel))
-                                    VStack(alignment: .leading, spacing: 5) {
+                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3).foregroundStyle(selected ? Color(uiColor: .label) : Color(uiColor: .tertiaryLabel))
+                                    VStack(alignment: .leading, spacing: 4) {
                                         Text("第\(index + 1)天 · \(JourneyDayCardContent.dateFormatter.string(from: Date.fromDay(day.date)))")
                                             .font(.body.weight(.medium))
                                         if let title = day.title, !title.isEmpty { Text(title).font(.footnote).foregroundStyle(.secondary) }
                                     }
                                     Spacer()
-                                }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                                    .overlay(alignment: .bottom) {
-                                        Rectangle().fill(Color(uiColor: .separator))
-                                            .frame(height: 1 / UIScreen.main.scale)
-                                            .allowsHitTesting(false)
-                                    }
-                                    .contentShape(Rectangle())
+                                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? Color(uiColor: .label).opacity(0.35) : Color(uiColor: .separator).opacity(0.18), lineWidth: selected ? 1 : 0.5))
+                                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }.buttonStyle(.plain).accessibilityIdentifier("transfer-day-" + day.id)
-                                .accessibilityValue(destinationID == day.id ? "已选择" : "未选择")
+                                .accessibilityValue(selected ? "已选择" : "未选择")
                         }
+                    }
                     }
                 }.padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
