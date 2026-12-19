@@ -43,8 +43,13 @@ private struct MarkerMembershipRow: View {
             .background(selected ? Color(uiColor: .tertiarySystemFill) : Color(uiColor: .secondarySystemBackground))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: selected)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .contentShape(Rectangle())
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color(uiColor: .separator).opacity(selected ? 0.35 : 0.16), lineWidth: selected ? 0.75 : 0.5)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }.buttonStyle(.plain).foregroundStyle(.primary)
             .accessibilityIdentifier("marker-membership-" + membership.id)
             .accessibilityValue(cover == nil ? "无旅行封面" : "有旅行封面")
@@ -177,18 +182,25 @@ struct MarkerDetailView: View {
     }
 
     private var inlineDeletion: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Label("移除行程", systemImage: "trash").font(.caption).foregroundStyle(.secondary)
-            Text(removingFromDay ? "从今日行程移除" : "删除地点").font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 10) {
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .frame(width: 30, height: 30)
+                    .background(Color.red.opacity(0.10), in: Circle())
+                Text("移除行程").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }
+            Text(removingFromDay ? "从今日行程移除" : "删除地点").font(.title3.weight(.semibold))
             Text(removingFromDay ? "仅从当前日期和当天所有路线中移除，地点收藏及其他日期的安排会保留。" : "删除收藏、全部旅行笔记（\(store.trips.reduce(0) { $0 + $1.notes.filter { $0.markerId == current.id }.count })份），并从所有每日行程和路线中移除这个地点。")
-                .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Divider()
+                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 Button {
                     deleting = false; removingFromDay = false
                     deletionTarget = nil; removalTarget = nil
                 } label: {
-                    Text("取消").frame(maxWidth: .infinity, minHeight: 52)
+                    Text("取消").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)
+                        .foregroundStyle(.primary)
                         .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                 }.buttonStyle(.plain).accessibilityIdentifier("cancel-delete-marker")
                 Button(role: .destructive) {
@@ -200,7 +212,7 @@ struct MarkerDetailView: View {
                     } else { accepted = false }
                     if accepted { onClose() }
                 } label: {
-                    Text(removingFromDay ? "移除" : "删除地点").frame(maxWidth: .infinity, minHeight: 52)
+                    Text(removingFromDay ? "移除" : "删除地点").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)
                         .foregroundStyle(.white).background(Color.red, in: Capsule())
                 }.buttonStyle(.plain).disabled(store.saving)
                     .accessibilityIdentifier("confirm-delete-marker")
@@ -220,32 +232,48 @@ struct MarkerDetailView: View {
     private var detailScroll: some View {
             ZStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 10) {
-                        PlaceIconView(emoji: current.icon.emoji, size: identityIconSize)
-                        VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(alignment: .top, spacing: 12) {
+                        PlaceIconView(emoji: current.icon.emoji, size: min(32, identityIconSize * 0.68))
+                            .frame(width: identityIconSize, height: identityIconSize)
+                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                    .allowsHitTesting(false)
+                            }
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(current.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if let address = current.content.address, !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(address).font(.subheadline).foregroundStyle(.secondary)
+                                Text(address).font(.footnote).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                        Button { editing = true } label: {
-                            Image(systemName: "square.and.pencil").font(.system(size: 20, weight: .regular))
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).foregroundStyle(.primary).accessibilityLabel("编辑地点")
-                            .accessibilityIdentifier("edit-marker-detail")
-                        Button { onClose() } label: {
-                            Image(systemName: "xmark").font(.system(size: 20, weight: .regular)).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).foregroundStyle(.primary)
-                            .accessibilityLabel("关闭地点详情").accessibilityIdentifier(embedded ? "search-detail-back" : "close-marker-detail")
+                        HStack(spacing: 2) {
+                            Button { editing = true } label: {
+                                Image(systemName: "square.and.pencil").font(.system(size: 16, weight: .medium))
+                                    .frame(width: 36, height: 36)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).foregroundStyle(.primary).accessibilityLabel("编辑地点")
+                                .accessibilityIdentifier("edit-marker-detail")
+                            Button { onClose() } label: {
+                                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+                                    .frame(width: 36, height: 36)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).foregroundStyle(.secondary)
+                                .accessibilityLabel("关闭地点详情").accessibilityIdentifier(embedded ? "search-detail-back" : "close-marker-detail")
+                        }
                     }
                     actionBar
                     if !memberships.isEmpty {
-                        Divider().padding(.vertical, 4)
-                        VStack(alignment: .leading, spacing: 6) {
-                            JourneyEditorHeading(title: "所属行程").accessibilityIdentifier("marker-itineraries-heading")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("所属行程").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 4)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("marker-itineraries-heading")
                             ForEach(memberships) { membership in
                                 MarkerMembershipRow(membership: membership, marker: current,
                                     selected: contextTripID == membership.id) { noteSelection.select(membership.id) }
@@ -258,8 +286,13 @@ struct MarkerDetailView: View {
                                 if let image = phase.image { image.resizable().scaledToFill() }
                                 else { Theme.paper.overlay(Image(systemName: "photo").foregroundStyle(.secondary)) }
                             }
-                        }.clipShape(RoundedRectangle(cornerRadius: 8))
-                            .contentShape(Rectangle())
+                        }.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                    .allowsHitTesting(false)
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .onTapGesture { previewImage = NoteImageSelection(url: url) }
                             .accessibilityAddTraits(.isButton)
                             .accessibilityLabel("预览地点封面").accessibilityIdentifier("marker-detail-cover")
@@ -268,13 +301,14 @@ struct MarkerDetailView: View {
                         TripMarkerNoteSection(trip: trip, marker: current).id(tripID + current.id)
                         GeneralMarkerNoteSection(marker: current).id(current.id)
                     } else {
-                        JourneyEditorHeading(title: "通用笔记")
+                        Text("通用笔记").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
                         if hasNote {
                             HTMLReader(html: current.content.markdownContent, contentHeight: $noteHeight, onImage: { previewImage = NoteImageSelection(url: $0) })
                                 .frame(height: noteHeight).accessibilityIdentifier("marker-note")
-                        } else { Text("尚无通用笔记").font(.footnote).foregroundStyle(.secondary) }
+                        } else { Text("尚无通用笔记").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4) }
                     }
-                }.padding(24)
+                }.padding(20)
             }
             .id(current.id)
             .transition(reduceMotion ? .identity : .opacity)
@@ -319,9 +353,9 @@ struct MarkerDetailView: View {
                                 }
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                                .foregroundStyle(.white)
-                                .background(Color.black, in: RoundedRectangle(cornerRadius: 14))
-                                .contentShape(RoundedRectangle(cornerRadius: 14))
+                                .foregroundStyle(Color(uiColor: .systemBackground))
+                                .background(Color(uiColor: .label), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             }
                                 .disabled(store.saving).accessibilityIdentifier("add-marker-to-current-day")
                                 .accessibilityLabel(addDayLabel(day))
@@ -338,26 +372,46 @@ struct MarkerDetailView: View {
                                 if store.saveDayInBackground(updated) { onClose() }
                             } label: {
                                 Label("再次附加到路线 \(index + 1) 中", systemImage: "plus")
-                                    .font(.footnote).foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, minHeight: 36)
-                                    .background(Color.black, in: RoundedRectangle(cornerRadius: 10))
-                                    .contentShape(Rectangle())
+                                    .font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: .systemBackground))
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(Color(uiColor: .label), in: Capsule())
+                                    .contentShape(Capsule())
                             }.disabled(!store.canEditItinerary || chain.last == current.id)
                                 .accessibilityIdentifier("append-repeat-visit-\(index)")
                         }
                     }
                     markerActionLayout {
-                        Button(action: navigate) { Label("导航", systemImage: "location").font(.subheadline).frame(minHeight: 44) }
-                            .accessibilityIdentifier("marker-navigate").disabled(!current.coordinates.isValid)
+                        Button(action: navigate) {
+                            Label("导航", systemImage: "location")
+                                .font(.subheadline.weight(.medium))
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 42)
+                                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .accessibilityIdentifier("marker-navigate").disabled(!current.coordinates.isValid)
                         if let day = targetDay, day.markerIds.contains(current.id) {
                             Button {
                                 removalTarget = (day, current.id); removingFromDay = true
-                            } label: { Label("从今日移除", systemImage: "calendar.badge.minus").font(.subheadline).frame(minHeight: 44) }
-                                .disabled(store.saving).accessibilityIdentifier("remove-marker-from-current-day")
+                            } label: {
+                                Label("从今日移除", systemImage: "calendar.badge.minus")
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 42)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                    .contentShape(Capsule())
+                            }
+                            .disabled(store.saving).accessibilityIdentifier("remove-marker-from-current-day")
                         }
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                         Button(role: .destructive) { deletionTarget = current; deleting = true } label: {
-                            Label("删除", systemImage: "trash").font(.subheadline).foregroundStyle(.red).frame(minHeight: 44)
+                            Label("删除", systemImage: "trash")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.red)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 42)
+                                .background(Color.red.opacity(0.08), in: Capsule())
+                                .contentShape(Capsule())
                         }.accessibilityLabel("删除地点").accessibilityIdentifier("marker-delete")
                     }
                 }.buttonStyle(.plain).font(.subheadline)
@@ -424,10 +478,19 @@ struct MarkerEditorView: View {
         Group {
             HStack(spacing: 12) {
                 Button { fieldsFocused = false; iconPickerVisible = true } label: {
-                    HStack(spacing: 5) {
-                        PlaceIconView(emoji: draft.icon.emoji, size: 28)
-                        Image(systemName: "chevron.down").font(.system(size: 10)).foregroundStyle(.tertiary)
-                    }.frame(minWidth: 44, minHeight: 44)
+                    HStack(spacing: 4) {
+                        PlaceIconView(emoji: draft.icon.emoji, size: 26)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 56, minHeight: 44)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }.buttonStyle(.plain).accessibilityLabel("地点类型：\(draft.icon.label)")
                     .accessibilityIdentifier("marker-icon-picker")
                     .popover(isPresented: $iconPickerVisible, arrowEdge: .top) {
@@ -515,42 +578,72 @@ struct MarkerEditorView: View {
     }
     private var editorContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                VStack(alignment: .leading, spacing: 14) {
-                    JourneyEditorHeading(title: "地点名称")
-                    VStack(alignment: .leading, spacing: 12) { editorFields }
-                        .padding(.vertical, 8)
-                    Divider()
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("地点名称").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: 10) { editorFields }
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
                 }
                 if !draft.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        JourneyEditorHeading(title: "位置")
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("位置").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
                         locationFields
+                            .padding(.horizontal, 16).padding(.vertical, 14)
+                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                    .allowsHitTesting(false)
+                            }
                     }
                 }
-                VStack(alignment: .leading, spacing: 14) {
-                    JourneyEditorHeading(title: "封面")
-                    coverPicker.clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("封面").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
+                    coverPicker
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
                 }
-                VStack(alignment: .leading, spacing: 14) {
-                    JourneyEditorHeading(title: draft.noteTripID == nil ? "通用攻略" : "本次旅行正文")
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(draft.noteTripID == nil ? "通用攻略" : "本次旅行正文")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
                     Button { fieldsFocused = false; noteEditorPresented = true } label: {
-                        VStack(alignment: .leading, spacing: 14) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(NoteContent.hasContent(draft.html) ? "编辑笔记" : "编写笔记")
-                                        .font(.body.weight(.medium))
-                                    Text(NoteContent.hasContent(draft.html) ? "继续整理这个地点的记录" : "记录预约、攻略和旅行见闻")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(NoteContent.hasContent(draft.html) ? "编辑笔记" : "编写笔记")
+                                    .font(.body.weight(.medium))
+                                Text(NoteContent.hasContent(draft.html) ? "继续整理这个地点的记录" : "记录预约、攻略和旅行见闻")
+                                    .font(.footnote).foregroundStyle(.secondary)
                             }
-                        }.padding(.vertical, 8).contentShape(Rectangle()).foregroundStyle(.primary)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 14)
+                        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .foregroundStyle(.primary)
                     }.buttonStyle(.plain).accessibilityIdentifier("marker-note-editor")
                 }
-                if let localError { Text(localError).foregroundStyle(.red).font(.footnote) }
-            }.padding(.horizontal, 20).padding(.vertical, 24)
+                if let localError { Text(localError).foregroundStyle(.red).font(.footnote).padding(.horizontal, 6) }
+            }.padding(.horizontal, 16).padding(.vertical, 20)
                 .frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
         .accessibilityIdentifier("marker-editor-scroll")
@@ -813,9 +906,11 @@ struct NoteComposerPreview: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { if editor.changed || !photos.isEmpty { discard = true } else { dismiss() } } label: {
-                        Image(systemName: "xmark")
-                    }.disabled(loadingPhotos).accessibilityLabel("退出笔记编辑")
-                }
+                        Image(systemName: "xmark").font(.system(size: 18, weight: .regular))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(Color(uiColor: .label))
+                        .disabled(loadingPhotos).accessibilityLabel("退出笔记编辑")
+                }.journeyBareBackground
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         var html = editor.exportHTML(original: preview ? sampleHTML : initialHTML)
@@ -826,9 +921,11 @@ struct NoteComposerPreview: View {
                         onSave?(html)
                         dismiss()
                     } label: {
-                        Image(systemName: "checkmark").fontWeight(.semibold)
-                    }.disabled(loadingPhotos).accessibilityLabel("保存笔记")
-                }
+                        Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(Color(uiColor: .label))
+                        .disabled(loadingPhotos).accessibilityLabel("保存笔记")
+                }.journeyBareBackground
             }
             .interactiveDismissDisabled(loadingPhotos)
             .appAlert(isPresented: $discard, title: "放弃这次修改？", symbol: "square.and.pencil", message: "尚未保存的笔记将被丢弃。已保存的内容不会改变。", actions: [

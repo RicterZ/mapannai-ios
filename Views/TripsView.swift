@@ -1167,12 +1167,14 @@ struct DayMarkerPicker: View {
                 if compact { Spacer(minLength: 0) }
                 if !compact {
                 HStack {
-                    Text(store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "附近已保存地点" : "搜索结果").font(.headline)
+                    Text(store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "附近已保存地点" : "搜索结果")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
                     Spacer()
                     if !store.searching && !store.searchResults.isEmpty {
                         Text("\(store.searchResults.count) 个地点").font(.caption).foregroundStyle(.tertiary)
                     }
-                }.padding(.horizontal, 24).padding(.bottom, 12)
+                }.padding(.horizontal, 24).padding(.bottom, 10)
                 ScrollViewReader { reader in
                 List {
                     if let error = store.searchError {
@@ -1190,8 +1192,9 @@ struct DayMarkerPicker: View {
                             Button { store.choose(place, fromMap: true) } label: {
                                 HStack(spacing: 12) {
                                     if let marker = store.savedMarker(for: place) {
-                                        PlaceIconView(emoji: marker.icon.emoji, size: 26)
-                                            .frame(width: 32, height: 32)
+                                        PlaceIconView(emoji: marker.icon.emoji, size: 22)
+                                            .frame(width: 34, height: 34)
+                                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                             .accessibilityHidden(true)
                                     }
                                     VStack(alignment: .leading, spacing: 4) {
@@ -1199,8 +1202,10 @@ struct DayMarkerPicker: View {
                                             Text(place.name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
                                             if store.savedMarker(for: place) != nil {
                                                 Text("已保存")
-                                                    .font(.caption)
+                                                    .font(.caption2.weight(.medium))
                                                     .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                                                     .fixedSize()
                                             }
                                         }
@@ -1280,7 +1285,15 @@ struct DayMarkerPicker: View {
                 store.choose(place); store.prepareSearchPlaceAddition(place)
             } label: {
                 if store.addingPlaceID == place.id { ProgressView().frame(width: 44, height: 44) }
-                else { Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(.primary).frame(width: 36, height: 36).background(Color(uiColor: .tertiarySystemFill), in: Circle()).frame(width: 44, height: 44) }
+                else {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                        .overlay(Circle().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+                        .frame(width: 44, height: 44)
+                }
             }.buttonStyle(.plain).disabled(store.saving)
                 .accessibilityLabel(store.addPlaceDay != nil ? "加入今日行程：\(place.name)" : store.addPlaceTripID != nil ? "加入当前旅行：\(place.name)" : "保存地点：\(place.name)")
                 .accessibilityIdentifier("add-search-place-\(place.id)")
@@ -1438,56 +1451,107 @@ struct SearchPlaceDetail: View {
     }
     private var unsavedContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment: .top, spacing: 16) {
-                        Text(place.name).font(.title.bold()).frame(maxWidth: .infinity, alignment: .leading)
-                        Button(action: close) {
-                            Image(systemName: "xmark").font(.system(size: 20, weight: .regular)).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).foregroundStyle(.primary)
-                            .accessibilityLabel("关闭地点详情").accessibilityIdentifier("search-detail-back")
-                    }
-                    HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 12) {
+                    Text(place.name)
+                        .font(.title2.weight(.bold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36)
+                            .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel("关闭地点详情").accessibilityIdentifier("search-detail-back")
+                }
+                if place.categoryLabel != nil || (place.rating ?? 0) > 0 {
+                    HStack(spacing: 8) {
                         if let category = place.categoryLabel {
                             Text(category).font(.caption.weight(.medium))
-                                .foregroundStyle(categoryColor).padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(categoryColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                                .foregroundStyle(categoryColor)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(categoryColor.opacity(0.12), in: Capsule())
                         }
                         if let rating = place.rating, rating > 0 {
-                            Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star")
-                                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                            Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                         }
                     }
-                    if !place.address.isEmpty {
-                        Text(place.address).font(.subheadline).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                }
+                if !place.address.isEmpty || !(place.phone ?? "").isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !place.address.isEmpty {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "mappin.and.ellipse")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20)
+                                Text(place.address)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        if let phone = place.phone, !phone.isEmpty {
+                            HStack(alignment: .center, spacing: 10) {
+                                Image(systemName: "phone")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20)
+                                Text(phone)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
-                    if let phone = place.phone, !phone.isEmpty {
-                        Label(phone, systemImage: "phone").font(.subheadline).foregroundStyle(.secondary)
-                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
                 }
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: -20) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 if store.isPlaceAdded(place) {
-                    Label(store.addPlaceDay != nil || store.addPlaceTripID != nil ? "已加入" : "已保存", systemImage: "checkmark").font(.subheadline).foregroundStyle(.secondary)
+                    Label(store.addPlaceDay != nil || store.addPlaceTripID != nil ? "已加入" : "已保存", systemImage: "checkmark")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14).frame(height: 40)
+                        .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                 } else {
                     Button {
                         store.prepareSearchPlaceAddition(place)
                     } label: {
                         Label(store.addPlaceDay != nil ? "加入当天" : store.addPlaceTripID != nil ? "加入旅行" : "保存地点", systemImage: "plus")
-                    }.disabled(store.saving).accessibilityIdentifier("search-detail-add")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .padding(.horizontal, 16).frame(height: 40)
+                            .background(Color(uiColor: .label), in: Capsule())
+                    }.buttonStyle(.plain).disabled(store.saving).accessibilityIdentifier("search-detail-add")
                 }
                 Button {
                     var url = URLComponents(string: "https://maps.apple.com/")!
                     url.queryItems = [URLQueryItem(name: "daddr", value: "\(place.coordinates.latitude),\(place.coordinates.longitude)"), URLQueryItem(name: "q", value: place.name)]
                     if let url = url.url { openURL(url) }
-                } label: { Label("导航", systemImage: "location") }
+                } label: {
+                    Label("导航", systemImage: "location")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 16).frame(height: 40)
+                        .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5))
+                }.buttonStyle(.plain)
                 Spacer(minLength: 0)
-            }.buttonStyle(JourneyActionStyle(compact: true))
-                .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 10)
+            }
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
                 .background {
                     LinearGradient(stops: [.init(color: Color(uiColor: .systemBackground).opacity(0), location: 0),
                         .init(color: Color(uiColor: .systemBackground), location: 0.3),
