@@ -145,13 +145,25 @@ struct DayDetailPage: View {
             )) { draft in
                 JourneyDayEditor(store: store, draft: draft)
             }
-            .background(DayPagingInteraction(enabled: !editingPlaces, progress: pagingProgress, dayIndex: days.firstIndex { $0.id == day.id } ?? 0) {
-                guard let id = pagingDayID, id != day.id, !editingPlaces,
-                      let next = days.first(where: { $0.id == id }) else { return }
+            .background(DayPagingInteraction(enabled: !editingPlaces, progress: pagingProgress, dayIndex: days.firstIndex { $0.id == day.id } ?? 0) { targetIndex in
+                let clamped = min(max(0, targetIndex), max(0, days.count - 1))
+                guard !editingPlaces, days.indices.contains(clamped) else {
+                    pagingProgress.position = nil
+                    return
+                }
+                let next = days[clamped]
+                guard next.id != day.id else {
+                    pagingProgress.position = nil
+                    return
+                }
+                pagingDayID = next.id
                 store.select(trip: trip, day: next)
             })
         }
-            .onChange(of: day.id) { _, id in pagingDayID = id }
+            .onChange(of: day.id) { _, id in
+                pagingDayID = id
+                pagingProgress.position = nil
+            }
             .task(id: distanceSnapshotID) {
                 cachedDistances = [:]
                 let distances = try? await store.cachedRouteDistances(for: days)
@@ -208,7 +220,7 @@ private struct DayPagingInteraction: UIViewRepresentable {
     let enabled: Bool
     let progress: DayPagingProgress
     let dayIndex: Int
-    let onSettled: () -> Void
+    let onSettled: (Int) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator {
         var pending: DispatchWorkItem?
@@ -218,7 +230,7 @@ private struct DayPagingInteraction: UIViewRepresentable {
         var origin: (offset: CGFloat, index: Int)?
         var dayIndex = 0
         var progress: DayPagingProgress?
-        var onSettled: () -> Void = {}
+        var onSettled: (Int) -> Void = { _ in }
         func track(_ scroll: UIScrollView) {
             guard observedScroll !== scroll else { return }
             observedScroll = scroll; idleOffset = scroll.contentOffset.x
@@ -234,15 +246,24 @@ private struct DayPagingInteraction: UIViewRepresentable {
             }
         }
         deinit { pending?.cancel() }
-        func observe(_ scroll: UIScrollView, onSettled: @escaping () -> Void) {
+        func observe(_ scroll: UIScrollView, onSettled: @escaping (Int) -> Void) {
             pending?.cancel()
             let work = DispatchWorkItem { [weak self, weak scroll] in
                 guard let self, let scroll else { return }
                 if scroll.isTracking || scroll.isDragging || scroll.isDecelerating {
                     self.observe(scroll, onSettled: onSettled)
                 } else {
+                    let settledPosition = self.progress?.position
                     self.origin = nil; self.idleOffset = scroll.contentOffset.x
-                    onSettled()
+                    if let settledPosition {
+                        let target = Int(settledPosition.rounded())
+                        if target != self.dayIndex {
+                            // Keep position pinned at target until day.id updates so the date indicator never snaps back.
+                            self.progress?.position = Double(target)
+                            onSettled(target)
+                            return
+                        }
+                    }
                     self.progress?.position = nil
                 }
             }
