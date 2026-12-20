@@ -163,7 +163,7 @@ struct AppleMapRenderer: UIViewRepresentable {
                     }
                 }
             }
-            if let command = store.camera, command.id != lastCamera {
+            if let command = store.camera, command.id != lastCamera, map.bounds.width > 1, map.bounds.height > 1 {
                 lastCamera = command.id
                 focus(map, command: command)
             }

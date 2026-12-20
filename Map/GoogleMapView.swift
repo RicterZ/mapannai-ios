@@ -162,7 +162,7 @@ struct GoogleMapRenderer: UIViewRepresentable {
             }
             updateRoutePresentation(map, zoom: map.camera.zoom, force: routesChanged || lastRouteDayID != store.dayID || lastSearchPresented != store.placeSearchPresented)
             if !map.isBuildingsEnabled { map.isBuildingsEnabled = true }
-            if let command = store.camera, command.id != lastCamera { lastCamera = command.id; focus(map, command) }
+            if let command = store.camera, command.id != lastCamera, map.bounds.width > 1, map.bounds.height > 1 { lastCamera = command.id; focus(map, command) }
             headingManager.stopUpdatingHeading()
             if lastLocate == nil { lastLocate = store.locating }
             else if lastLocate != store.locating {

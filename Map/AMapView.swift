@@ -149,7 +149,7 @@ struct AMapNativeRenderer: UIViewRepresentable {
             updateZoomPresentation(map, dayNumbers: dayNumbers)
             updateRoutes(map, snapshot: routeSnapshot)
             updateRouteSelection(map)
-            if let command = store.camera, lastCamera != command.id {
+            if let command = store.camera, lastCamera != command.id, map.bounds.width > 1, map.bounds.height > 1 {
                 lastCamera = command.id
                 let coords = command.points.map { p -> CLLocationCoordinate2D in
                     let gcj = Coordinates.gcj(p); return CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)

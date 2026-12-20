@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var returnToGuideTrip: Trip?
     @State private var guideSelectedDayID: String?
     @State private var guideHandoffAnimating = false
+    @State private var needsInitialDayFit = false
     @State private var initialDayPanelReady = false
     @State private var archivePath: [JourneyDestination] = []
     @State private var creatingTrip = false
@@ -87,6 +88,7 @@ struct HomeView: View {
                             store.select(trip: trip, day: day)
                             sheetDetent = .half
                             store.beginDayMapBrowsing()
+                            needsInitialDayFit = true
                             guideHandoffAnimating = true
                             nativeJourneyPresented = true
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
@@ -111,6 +113,7 @@ struct HomeView: View {
             returnToGuideTrip = nil
             guideSelectedDayID = nil
             guideHandoffAnimating = false
+            needsInitialDayFit = false
             store.selectedMarker = nil
             setMarkerConfirmationHeight(nil)
             restoreJourneyAfterMarker()
@@ -443,6 +446,10 @@ struct HomeView: View {
                     if proxy.size.width > 0, proxy.size.height > 0 { store.mapViewportInsets = cameraInsets }
                     mapBottomSafeArea = proxy.safeAreaInsets.bottom
                     journeyAvailableHeight = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                    if layout.usesSidebar, needsInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
+                        needsInitialDayFit = false
+                        store.showWholeDayOnMap()
+                    }
                 }
                 .onChange(of: proxy.size) { _, size in
                     journeyAvailableHeight = size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
@@ -456,7 +463,13 @@ struct HomeView: View {
                     if store.mapViewportInsets != insets { store.mapViewportInsets = insets }
                 }
                 .onChange(of: journeyPanelMoving) { _, moving in
-                    if !moving, store.mapViewportInsets != cameraInsets { store.mapViewportInsets = cameraInsets }
+                    guard !moving else { return }
+                    let insetsChanged = store.mapViewportInsets != cameraInsets
+                    if insetsChanged { store.mapViewportInsets = cameraInsets }
+                    if needsInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
+                        needsInitialDayFit = false
+                        store.showWholeDayOnMap()
+                    }
                 }
                 .onChange(of: store.dayID) { _, id in
                     guard id != nil, !store.dayMapBrowsing, !store.placeSearchPresented else { return }
