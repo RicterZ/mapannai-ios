@@ -75,14 +75,15 @@ final class JourneyGuideUITests: XCTestCase {
         XCTAssertTrue(guide.waitForExistence(timeout: 8))
         guide.tap()
 
-        XCTAssertTrue(app.buttons["guide-day-menu"].firstMatch.waitForExistence(timeout: 8))
+        let openDayDetail = app.buttons["guide-open-day-detail"].firstMatch
+        XCTAssertTrue(openDayDetail.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["guide-day-menu"].exists)
 
         let day2Filter = app.buttons["guide-day-filter-day-2"].firstMatch
         XCTAssertTrue(day2Filter.waitForExistence(timeout: 5))
         day2Filter.tap()
 
-        let openDayDetail = app.buttons["guide-open-day-detail"].firstMatch
-        XCTAssertTrue(openDayDetail.waitForExistence(timeout: 5))
+        XCTAssertTrue(openDayDetail.isHittable)
         openDayDetail.tap()
 
         let mapButton = app.buttons["map-day-map"].firstMatch

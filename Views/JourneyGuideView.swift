@@ -31,6 +31,16 @@ struct JourneyGuideView: View {
         guard let selectedDayID else { return nil }
         return days.first { $0.id == selectedDayID }
     }
+    private var targetDayForDetail: (index: Int, day: TripDay)? {
+        if let current = selectedDay, let idx = days.firstIndex(where: { $0.id == current.id }) {
+            return (idx, current)
+        }
+        guard let first = days.first else { return nil }
+        return (0, first)
+    }
+    private var showsBottomControls: Bool {
+        days.count > 1 || (onSelectDay != nil && !days.isEmpty)
+    }
     private var scopeTrip: Trip {
         var copy = trip
         if let selectedDayID { copy.days = days.filter { $0.id == selectedDayID } }
@@ -47,7 +57,7 @@ struct JourneyGuideView: View {
                     JourneyGuideMap(trip: scopeTrip, markers: markers,
                         routes: routes.filter { selectedDayID == nil || $0.dayID == selectedDayID },
                         dayNumbers: Dictionary(uniqueKeysWithValues: days.enumerated().map { ($0.element.id, $0.offset + 1) }),
-                        hasBottomStrip: days.count > 1,
+                        hasBottomStrip: showsBottomControls,
                         onSelect: { selectedMarker = $0 })
                         .id(selectedDayID ?? "whole-trip")
                         .ignoresSafeArea()
@@ -89,16 +99,9 @@ struct JourneyGuideView: View {
                 .accessibilityLabel("关闭")
                 .accessibilityIdentifier("guide-close")
             }
-            .overlay(alignment: .topTrailing) {
-                if let onSelectDay, !days.isEmpty {
-                    topDayDetailControl(onSelectDay: onSelectDay)
-                        .padding(.trailing, 14)
-                        .padding(.top, 4)
-                }
-            }
             .overlay(alignment: .bottom) {
-                if days.count > 1 {
-                    bottomDayStrip
+                if showsBottomControls {
+                    bottomControls
                         .padding(.horizontal, 16)
                         .padding(.bottom, 12)
                 }
@@ -130,85 +133,42 @@ struct JourneyGuideView: View {
     }
 
     @ViewBuilder
-    private func topDayDetailControl(onSelectDay: @escaping (TripDay) -> Void) -> some View {
-        let targetDay: (index: Int, day: TripDay)? = {
-            if let current = selectedDay, let idx = days.firstIndex(where: { $0.id == current.id }) {
-                return (idx, current)
+    private var bottomControls: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if days.count > 1 {
+                bottomDayStrip
             }
-            if days.count == 1, let only = days.first {
-                return (0, only)
-            }
-            return nil
-        }()
-
-        Group {
-            if let target = targetDay {
-                let accent = Color(uiColor: RouteLineAppearance.color(target.day.colorIndex ?? target.index))
+            if let onSelectDay, let target = targetDayForDetail {
                 Button {
                     openDayDetail(target.day, action: onSelectDay)
                 } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(accent)
-                            .frame(width: 7, height: 7)
-                        Text("查看详情")
+                    HStack(spacing: 4) {
+                        Text("详情")
                             .font(.footnote.weight(.semibold))
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
+                    .fixedSize()
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, 13)
-                    .frame(height: 40)
+                    .padding(.horizontal, 14)
+                    .frame(height: 50)
                     .modifier(GuideGlassSurface(shape: Capsule()))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(days.count == 1 ? "查看当日详情" : "查看第\(target.index + 1)天详情")
                 .accessibilityIdentifier("guide-open-day-detail")
-            } else {
-                Menu {
-                    ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
-                        let dateStr = JourneyDayCardContent.dateFormatter.string(from: Date.fromDay(day.date))
-                        Button {
-                            openDayDetail(day, action: onSelectDay)
-                        } label: {
-                            let label = day.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                                ? "第\(index + 1)天 · \(day.title!)"
-                                : "第\(index + 1)天 · \(dateStr)"
-                            Text(label)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "list.bullet")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("查看详情")
-                            .font(.footnote.weight(.semibold))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 13)
-                    .frame(height: 40)
-                    .modifier(GuideGlassSurface(shape: Capsule()))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("选择日期查看详情")
-                .accessibilityIdentifier("guide-day-menu")
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selectedDayID)
     }
 
     @ViewBuilder
     private var bottomDayStrip: some View {
-        let overflows = days.count > 4
-        let strip = ScrollView(.horizontal) {
+        let hasDetailAction = onSelectDay != nil && !days.isEmpty
+        let overflows = days.count > (hasDetailAction ? 3 : 4)
+        let maxStripWidth: CGFloat = hasDetailAction ? 252 : 290
+        ScrollView(.horizontal) {
             HStack(alignment: .center, spacing: 2) {
                 guideFilterChip(
                     title: "全程",
@@ -244,7 +204,7 @@ struct JourneyGuideView: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .scrollDisabled(!overflows)
-        .frame(width: overflows ? 290 : nil, height: 50, alignment: .center)
+        .frame(width: overflows ? maxStripWidth : nil, height: 50, alignment: .center)
         .mask {
             if overflows {
                 HStack(spacing: 0) {
@@ -260,12 +220,6 @@ struct JourneyGuideView: View {
         .clipShape(Capsule())
         .modifier(GuideGlassSurface(shape: Capsule()))
         .accessibilityIdentifier("guide-day-filter-strip")
-
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer { strip }
-        } else {
-            strip
-        }
     }
 
     private func guideFilterChip(
@@ -341,7 +295,7 @@ private struct GuideGlassSurface<S: InsettableShape>: ViewModifier {
                     shape.strokeBorder(Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.32 : 0.22), lineWidth: 0.5)
                         .allowsHitTesting(false)
                 }
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 12, y: 4)
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.08), radius: 6, y: 2)
         }
     }
 }
