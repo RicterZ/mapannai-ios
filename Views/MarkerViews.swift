@@ -67,6 +67,7 @@ struct MarkerDetailView: View {
     var noteTripID: String? = nil
     var onExpand: () -> Void = {}
     var onConfirmationHeight: (CGFloat?) -> Void = { _ in }
+    var onContentHeight: (CGFloat) -> Void = { _ in }
     var searchPlace: Place?
     var onClose: () -> Void
     var onNavigateItinerary: () -> Void
@@ -83,6 +84,17 @@ struct MarkerDetailView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var previewImage: NoteImageSelection?
     @State private var noteHeight: CGFloat = 1
+    @State private var measuredContentHeight: CGFloat = 240
+    @State private var activeStopID: String?
+    @State private var editingStopSchedule = false
+    @State private var stopTimeEnabled = false
+    @State private var stopTime = Date.now
+    @State private var stopDurationDraft = ""
+    @State private var stopNoteDraft = ""
+    @State private var stopHighlightDraft = false
+    @State private var stopScheduleSaving = false
+    @State private var stopScheduleError: String?
+    private var usesInlineActions: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     @ScaledMetric(relativeTo: .title3) private var identityIconSize: CGFloat = 48
     private var current: Marker {
         (!embedded ? store.selectedMarker : nil) ?? store.markers.first(where: { $0.id == marker.id }) ?? marker
@@ -107,7 +119,37 @@ struct MarkerDetailView: View {
     private var contextTripID: String? {
         MarkerPresentation.noteTripID(for: current.id, requested: noteSelection.initialized ? noteSelection.tripID : defaultNoteTripID, trips: store.trips)
     }
-    private var hasNote: Bool { NoteContent.hasContent(current.content.markdownContent) }
+    private struct DayStopMatch: Identifiable, Equatable {
+        let id: String
+        let routeIndex: Int
+        let position: Int
+        let route: RouteChain
+        let stop: ChainStop
+    }
+    private var dayStopMatches: [DayStopMatch] {
+        guard searchPlace == nil, let day = targetDay else { return [] }
+        var result: [DayStopMatch] = []
+        for routeIndex in day.chains.indices {
+            guard let route = day.scheduledRoute(at: routeIndex) else { continue }
+            for (position, stop) in route.stops.enumerated() where stop.markerId == current.id {
+                result.append(DayStopMatch(id: stop.id, routeIndex: routeIndex, position: position, route: route, stop: stop))
+            }
+        }
+        return result
+    }
+    private var activeDayStop: DayStopMatch? {
+        let matches = dayStopMatches
+        if let activeStopID, let found = matches.first(where: { $0.id == activeStopID }) { return found }
+        if let preferred = store.selectedStopID, let found = matches.first(where: { $0.id == preferred }) { return found }
+        return matches.first
+    }
+    private var activeDayTint: Color {
+        guard let day = targetDay,
+              let trip = store.trips.first(where: { $0.id == day.tripId }) else { return Theme.color(0) }
+        let sortedDays = trip.days.sorted { $0.date < $1.date }
+        let idx = sortedDays.firstIndex { $0.id == day.id } ?? 0
+        return Theme.color(day.colorIndex ?? idx)
+    }
     var body: some View {
         detailContent
             .fullScreenCover(item: $previewImage) { NoteImagePreview(url: $0.url) }
@@ -139,10 +181,22 @@ struct MarkerDetailView: View {
                 if !active { confirmationHeight = nil; onConfirmationHeight(nil) }
             }
             .onDisappear { onConfirmationHeight(nil) }
-            .onAppear { noteSelection.initialize(defaultNoteTripID) }
-            .onChange(of: current.id) { _, _ in noteSelection.reset(defaultNoteTripID) }
+            .onAppear {
+                noteSelection.initialize(defaultNoteTripID)
+                activeStopID = store.selectedStopID
+            }
+            .onChange(of: current.id) { _, _ in
+                noteSelection.reset(defaultNoteTripID)
+                editingStopSchedule = false
+                stopScheduleError = nil
+                activeStopID = store.selectedStopID
+            }
+            .onChange(of: store.selectedStopID) { _, id in
+                editingStopSchedule = false
+                stopScheduleError = nil
+                activeStopID = id
+            }
             .onChange(of: requestedNoteTripID) { _, _ in noteSelection.reset(defaultNoteTripID) }
-            .onChange(of: current.content.markdownContent) { _, _ in noteHeight = 1 }
             .task(id: current.id) { await store.refreshSelectedMarker(current.id) }
             .modifier(MarkerDetailPresentation(edgeAttached: edgeAttached, embedded: embedded, onClose: onClose, confirmationHeight: confirmationHeight))
     }
@@ -229,94 +283,632 @@ struct MarkerDetailView: View {
         .transition(.opacity)
     }
 
+    private var coverPhotoURL: URL? {
+        PlaceImage.image(marker: current, trips: store.trips, tripID: contextTripID).flatMap(imageURL)
+    }
+
+    private func membershipTint(_ membership: MarkerTripMembership) -> Color {
+        let sortedDays = membership.trip.days.sorted { $0.date < $1.date }
+        if let idx = sortedDays.firstIndex(where: { $0.markerIds.contains(current.id) || $0.chains.contains { $0.contains(current.id) } }) {
+            return Theme.color(sortedDays[idx].colorIndex ?? idx)
+        }
+        return Theme.color(0)
+    }
+
     private var detailScroll: some View {
             ZStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .top, spacing: 12) {
-                        PlaceIconView(emoji: current.icon.emoji, size: min(32, identityIconSize * 0.68))
-                            .frame(width: identityIconSize, height: identityIconSize)
-                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
-                                    .allowsHitTesting(false)
-                            }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(current.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let address = current.content.address, !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(address).font(.footnote).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        HStack(spacing: 2) {
-                            Button { editing = true } label: {
-                                Image(systemName: "square.and.pencil").font(.system(size: 16, weight: .medium))
-                                    .frame(width: 36, height: 36)
-                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
-                                    .frame(width: 44, height: 44).contentShape(Rectangle())
-                            }.buttonStyle(.plain).foregroundStyle(.primary).accessibilityLabel("编辑地点")
-                                .accessibilityIdentifier("edit-marker-detail")
-                            Button { onClose() } label: {
-                                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
-                                    .frame(width: 36, height: 36)
-                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
-                                    .frame(width: 44, height: 44).contentShape(Rectangle())
-                            }.buttonStyle(.plain).foregroundStyle(.secondary)
-                                .accessibilityLabel("关闭地点详情").accessibilityIdentifier(embedded ? "search-detail-back" : "close-marker-detail")
+                VStack(alignment: .leading, spacing: 0) {
+                    // 顶栏：左侧类别胶囊，右侧 ··· 与 ✕
+                    HStack(alignment: .center, spacing: 8) {
+                        HStack(spacing: 5) {
+                            PlaceIconView(emoji: current.icon.emoji, size: 15)
+                            Text(current.icon.label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+
+                        Spacer(minLength: 8)
+
+                        Menu {
+                            if searchPlace == nil, let day = targetDay, day.markerIds.contains(current.id) {
+                                Button {
+                                    removalTarget = (day, current.id); removingFromDay = true
+                                } label: {
+                                    Label("从今日移除", systemImage: "calendar.badge.minus")
+                                }
+                                .disabled(store.saving)
+                            }
+                            if searchPlace == nil, let day = targetDay, day.chains.contains(where: { $0.contains(current.id) }) {
+                                ForEach(Array(day.chains.enumerated()), id: \.offset) { index, chain in
+                                    Button {
+                                        guard chain.last != current.id else { return }
+                                        var updated = day
+                                        var orders = day.chains
+                                        orders[index].append(current.id)
+                                        updated.setRouteOrders(orders)
+                                        if store.saveDayInBackground(updated) { onClose() }
+                                    } label: {
+                                        Label("再次附加到路线 \(index + 1)", systemImage: "plus")
+                                    }
+                                    .disabled(!store.canEditItinerary || chain.last == current.id)
+                                }
+                            }
+                            Divider()
+                            Button(role: .destructive) {
+                                deletionTarget = current; deleting = true
+                            } label: {
+                                Label("删除地点", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 34, height: 34)
+                                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("更多操作")
+                        .accessibilityIdentifier("marker-delete")
+
+                        Button { onClose() } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 34, height: 34)
+                                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("关闭地点详情")
+                        .accessibilityIdentifier(embedded ? "search-detail-back" : "close-marker-detail")
                     }
-                    actionBar
-                    if !memberships.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("所属行程").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier("marker-itineraries-heading")
-                            ForEach(memberships) { membership in
-                                MarkerMembershipRow(membership: membership, marker: current,
-                                    selected: contextTripID == membership.id) { noteSelection.select(membership.id) }
+                    .padding(.top, 14)
+                    .padding(.bottom, 10)
+
+                    // 标题与地址
+                    Text(current.title)
+                        .font(.system(size: usesInlineActions ? 21 : 25, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let address = current.content.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
+                        Text(address)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 5)
+                    }
+
+                    // 所属行程胶囊 + 加入今日
+                    let canAddSearch = searchPlace != nil && !store.isPlaceAdded(searchPlace!)
+                    let canAddToday = searchPlace == nil && targetDay != nil && !(targetDay?.markerIds.contains(current.id) ?? true)
+                    if !memberships.isEmpty || canAddSearch || canAddToday {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(memberships) { membership in
+                                    let tint = membershipTint(membership)
+                                    let selected = contextTripID == membership.id
+                                    Button {
+                                        noteSelection.select(membership.id)
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Circle().fill(tint).frame(width: 6, height: 6)
+                                            Text("\(membership.trip.name) · \(membership.label)")
+                                                .font(.caption.weight(.semibold))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundStyle(selected ? tint : Color(uiColor: .secondaryLabel))
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 6)
+                                        .background(selected ? tint.opacity(0.13) : Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if let searchPlace, !store.isPlaceAdded(searchPlace) {
+                                    Button { store.prepareSearchPlaceAddition(searchPlace) } label: {
+                                        Label(targetDay.map(addDayLabel) ?? (store.addPlaceTripID != nil ? "加入旅行" : "保存地点"), systemImage: "plus")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .padding(.horizontal, 11)
+                                            .padding(.vertical, 6)
+                                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(store.saving)
+                                    .accessibilityIdentifier("search-detail-add")
+                                } else if searchPlace == nil, let day = targetDay, !day.markerIds.contains(current.id) {
+                                    Button {
+                                        if store.addMarkerInBackground(current, to: day) { onClose() }
+                                    } label: {
+                                        Label("加入今日", systemImage: "plus")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .padding(.horizontal, 11)
+                                            .padding(.vertical, 6)
+                                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(store.saving)
+                                    .accessibilityIdentifier("add-marker-to-current-day")
+                                    .accessibilityLabel(addDayLabel(day))
+                                }
                             }
                         }
+                        .scrollIndicators(.hidden)
+                        .padding(.top, usesInlineActions ? 12 : 14)
                     }
-                    if memberships.isEmpty, let image = PlaceImage.general(current), let url = imageURL(image) {
+
+                    // iPad 端内联紧凑操作条（紧跟头部，避免大段留白）
+                    if usesInlineActions {
+                        inlineActionRow
+                            .padding(.top, 14)
+                    }
+
+                    // 融合当日站点安排（时间 / 停留时长 / 站点备注），同窗直接查看与编辑
+                    dayScheduleSection
+
+                    // 可选 16:9 大圆角封面图（无图时完全省略，零占位）
+                    if let url = coverPhotoURL {
                         MarkerCoverBanner {
                             AsyncImage(url: url) { phase in
                                 if let image = phase.image { image.resizable().scaledToFill() }
-                                else { Theme.paper.overlay(Image(systemName: "photo").foregroundStyle(.secondary)) }
+                                else { Color(uiColor: .secondarySystemBackground) }
                             }
-                        }.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
-                                    .allowsHitTesting(false)
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .onTapGesture { previewImage = NoteImageSelection(url: url) }
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityLabel("预览地点封面").accessibilityIdentifier("marker-detail-cover")
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .onTapGesture { previewImage = NoteImageSelection(url: url) }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("预览地点封面")
+                        .accessibilityIdentifier("marker-detail-cover")
+                        .padding(.top, 16)
                     }
-                    if let tripID = contextTripID, let trip = store.trips.first(where: { $0.id == tripID }) {
-                        TripMarkerNoteSection(trip: trip, marker: current).id(tripID + current.id)
-                        GeneralMarkerNoteSection(marker: current).id(current.id)
-                    } else {
-                        Text("通用笔记").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
-                        if hasNote {
-                            HTMLReader(html: current.content.markdownContent, contentHeight: $noteHeight, onImage: { previewImage = NoteImageSelection(url: $0) })
-                                .frame(height: noteHeight).accessibilityIdentifier("marker-note")
-                        } else { Text("尚无通用笔记").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4) }
-                    }
-                }.padding(20)
+
+                    // 富文本笔记区（无笔记时不创建区域）
+                    unifiedNoteSection
+                }
+                .padding(.horizontal, usesInlineActions ? 18 : 20)
+                .padding(.bottom, usesInlineActions ? 18 : 24)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    measuredContentHeight = height
+                    onContentHeight(height)
+                }
             }
             .id(current.id)
             .transition(reduceMotion ? .identity : .opacity)
             }
             .clipped()
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: current.id)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !usesInlineActions {
+                    bottomActionDock
+                }
+            }
             .accessibilityIdentifier("marker-detail-content")
-            .ignoresSafeArea(.container, edges: .top)
+            .ignoresSafeArea(.container, edges: usesInlineActions ? [] : .top)
+    }
+
+    private var inlineActionRow: some View {
+        HStack(spacing: 8) {
+            Button(action: navigate) {
+                Label("导航", systemImage: "location.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background(Color(uiColor: .label), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!current.coordinates.isValid)
+            .opacity(current.coordinates.isValid ? 1 : 0.35)
+            .accessibilityIdentifier("marker-navigate")
+
+            Button { editing = true } label: {
+                Label("编辑", systemImage: "square.and.pencil")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 38)
+                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("编辑地点")
+            .accessibilityIdentifier("edit-marker-detail")
+        }
+    }
+
+    @ViewBuilder private var dayScheduleSection: some View {
+        let matches = dayStopMatches
+        if let active = activeDayStop, let day = targetDay {
+            let stop = active.stop
+            let hasSchedule = stop.startTime != nil || stop.durationMinutes != nil || stop.isHighlight == true || !(stop.note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            if hasSchedule || store.canEditItinerary {
+                VStack(alignment: .leading, spacing: 10) {
+                    if matches.count > 1 {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 6) {
+                                ForEach(Array(matches.enumerated()), id: \.element.id) { idx, match in
+                                    let isCurrent = match.id == active.id
+                                    Button {
+                                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                                            activeStopID = match.id
+                                            editingStopSchedule = false
+                                            stopScheduleError = nil
+                                        }
+                                    } label: {
+                                        Text(match.stop.startTime.map { "第 \(idx + 1) 次 · \($0)" } ?? "第 \(idx + 1) 次")
+                                            .font(.caption2.weight(.semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(isCurrent ? activeDayTint : Color(uiColor: .secondaryLabel))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(isCurrent ? activeDayTint.opacity(0.13) : Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+
+                    if editingStopSchedule {
+                        inlineStopScheduleEditor(day: day, match: active)
+                    } else if hasSchedule {
+                        Button {
+                            guard store.canEditItinerary else { return }
+                            beginInlineStopScheduleEdit(stop)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .center, spacing: 6) {
+                                    Image(systemName: "clock")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(activeDayTint)
+                                    if let start = stop.startTime {
+                                        Text(start)
+                                            .font(.subheadline.weight(.bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.primary)
+                                    }
+                                    if let mins = stop.durationMinutes {
+                                        if stop.startTime != nil {
+                                            Text("·").font(.caption).foregroundStyle(.tertiary)
+                                        }
+                                        Text(RouteScheduleText.duration(mins))
+                                            .font(.caption.weight(.medium))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if stop.startTime == nil && stop.durationMinutes == nil {
+                                        Text("当日备注")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if stop.isHighlight == true {
+                                        Text("重点")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(activeDayTint)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(activeDayTint.opacity(0.12), in: Capsule())
+                                    }
+                                    Spacer(minLength: 4)
+                                    if store.canEditItinerary {
+                                        Image(systemName: "pencil")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                if let note = stop.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                                    Text(LinkedNoteText.attributed(note))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.primary)
+                                        .tint(.blue)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("marker-day-schedule-card")
+                    } else if store.canEditItinerary {
+                        Button {
+                            beginInlineStopScheduleEdit(stop)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "clock.badge.plus")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(activeDayTint)
+                                Text("添加当日时间与备注")
+                                    .font(.footnote.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 4)
+                                Image(systemName: "plus")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 13)
+                            .frame(minHeight: 40)
+                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("marker-day-schedule-add")
+                    }
+                }
+                .padding(.top, 14)
+            }
+        }
+    }
+
+    private func inlineStopScheduleEditor(day: TripDay, match: DayStopMatch) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Text("游览时间")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                if stopTimeEnabled {
+                    DatePicker("时间", selection: $stopTime, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                    Button {
+                        stopTimeEnabled = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除时间")
+                } else {
+                    Button {
+                        stopTimeEnabled = true
+                    } label: {
+                        Text("设置时间")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color(uiColor: .systemBackground), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider().opacity(0.5)
+
+            HStack(spacing: 8) {
+                Text("游玩时长")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    ForEach([30, 60, 120], id: \.self) { preset in
+                        let active = stopDurationDraft == "\(preset)"
+                        Button {
+                            stopDurationDraft = active ? "" : "\(preset)"
+                        } label: {
+                            Text(preset < 60 ? "\(preset)分" : "\(preset / 60)小时")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(active ? Color(uiColor: .systemBackground) : Color(uiColor: .secondaryLabel))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(active ? Color(uiColor: .label) : Color(uiColor: .systemBackground), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                TextField("分钟", text: $stopDurationDraft)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .font(.caption.monospacedDigit())
+                    .frame(width: 44)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            Divider().opacity(0.5)
+
+            TextField("入口、预约或其他当日提醒", text: $stopNoteDraft, axis: .vertical)
+                .font(.subheadline)
+                .lineLimit(2...5)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityIdentifier("marker-inline-stop-note")
+
+            if let stopScheduleError {
+                Text(stopScheduleError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            HStack(spacing: 8) {
+                Toggle(isOn: $stopHighlightDraft) {
+                    Text("重点")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                .toggleStyle(.button)
+                .tint(activeDayTint)
+                .controlSize(.small)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                        editingStopSchedule = false
+                        stopScheduleError = nil
+                    }
+                } label: {
+                    Text("取消")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .background(Color(uiColor: .systemBackground), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(stopScheduleSaving)
+
+                Button {
+                    saveInlineStopSchedule(day: day, match: match)
+                } label: {
+                    Text(stopScheduleSaving ? "保存中…" : "保存")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 32)
+                        .background(Color(uiColor: .label), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(stopScheduleSaving || store.saving)
+                .accessibilityIdentifier("marker-inline-stop-save")
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .disabled(stopScheduleSaving)
+    }
+
+    private func beginInlineStopScheduleEdit(_ stop: ChainStop) {
+        stopTimeEnabled = stop.startTime != nil
+        if let start = stop.startTime {
+            let parts = start.split(separator: ":").compactMap { Int($0) }
+            if parts.count == 2 {
+                stopTime = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: .now) ?? .now
+            }
+        }
+        stopDurationDraft = stop.durationMinutes.map(String.init) ?? ""
+        stopNoteDraft = stop.note ?? ""
+        stopHighlightDraft = stop.isHighlight == true
+        stopScheduleError = nil
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            editingStopSchedule = true
+        }
+    }
+
+    private func saveInlineStopSchedule(day: TripDay, match: DayStopMatch) {
+        let cleanedDuration = stopDurationDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanedDuration.isEmpty || (Int(cleanedDuration).map { $0 >= 0 } == true) else {
+            stopScheduleError = "请填写有效的整数分钟数"
+            return
+        }
+        guard stopNoteDraft.count <= 4000 else {
+            stopScheduleError = "备注最多 4000 字"
+            return
+        }
+        let components = Calendar.current.dateComponents([.hour, .minute], from: stopTime)
+        let clock = String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
+        let trimmedNote = stopNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let null = NSNull()
+        let fields: [String: Any] = [
+            "stopId": match.stop.id,
+            "isHighlight": stopHighlightDraft,
+            "startTime": stopTimeEnabled ? clock as Any : null,
+            "durationMinutes": Int(cleanedDuration).map { $0 as Any } ?? null,
+            "note": trimmedNote.isEmpty ? null : trimmedNote as Any
+        ]
+        let request = RouteScheduleRequest(day: day, route: match.route, position: match.position, isTransport: false,
+                                           fromTitle: current.title, toTitle: nil)
+        stopScheduleSaving = true
+        stopScheduleError = nil
+        Task {
+            let ok = await store.saveRouteSchedule(request, patch: ["stops": [fields]])
+            stopScheduleSaving = false
+            if ok {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                    editingStopSchedule = false
+                }
+            } else {
+                stopScheduleError = store.errorMessage ?? "保存失败，请重试"
+            }
+        }
+    }
+
+    @ViewBuilder private var unifiedNoteSection: some View {
+        let activeTrip = contextTripID.flatMap { id in store.trips.first { $0.id == id } }
+        let tripNote = activeTrip?.note(for: current.id)
+        let hasTripTitle = !(tripNote?.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let hasTripBody = NoteContent.hasContent(tripNote?.content ?? "")
+        let hasTripNote = hasTripTitle || hasTripBody
+
+        if hasTripNote {
+            VStack(alignment: .leading, spacing: 12) {
+                Divider().opacity(0.55).padding(.top, 18)
+                Text("行程笔记")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    if let title = tripNote?.title.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                        Text(title).font(.headline).foregroundStyle(.primary)
+                    }
+                    if let content = tripNote?.content, NoteContent.hasContent(content) {
+                        HTMLReader(html: content, contentHeight: $noteHeight, onImage: { previewImage = NoteImageSelection(url: $0) })
+                            .frame(height: noteHeight)
+                    }
+                }
+                .accessibilityIdentifier("trip-note-reading")
+            }
+        }
+    }
+
+    private var bottomActionDock: some View {
+        HStack(spacing: 10) {
+            Button(action: navigate) {
+                Label("导航", systemImage: "location.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Color(uiColor: .label), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!current.coordinates.isValid)
+            .opacity(current.coordinates.isValid ? 1 : 0.35)
+            .accessibilityIdentifier("marker-navigate")
+
+            Button { editing = true } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 48, height: 48)
+                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("编辑地点")
+            .accessibilityIdentifier("edit-marker-detail")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .background {
+            LinearGradient(
+                stops: [
+                    .init(color: Color(uiColor: .systemBackground).opacity(0), location: 0),
+                    .init(color: Color(uiColor: .systemBackground), location: 0.32),
+                    .init(color: Color(uiColor: .systemBackground), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        }
     }
 
     private var markerActionLayout: AnyLayout {
@@ -616,31 +1208,33 @@ struct MarkerEditorView: View {
                                 .allowsHitTesting(false)
                         }
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(draft.noteTripID == nil ? "通用攻略" : "本次旅行正文")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
-                    Button { fieldsFocused = false; noteEditorPresented = true } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(NoteContent.hasContent(draft.html) ? "编辑笔记" : "编写笔记")
-                                    .font(.body.weight(.medium))
-                                Text(NoteContent.hasContent(draft.html) ? "继续整理这个地点的记录" : "记录预约、攻略和旅行见闻")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                if draft.noteTripID != nil {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("本次旅行正文")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
+                        Button { fieldsFocused = false; noteEditorPresented = true } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(NoteContent.hasContent(draft.html) ? "编辑笔记" : "编写笔记")
+                                        .font(.body.weight(.medium))
+                                    Text(NoteContent.hasContent(draft.html) ? "继续整理这个地点的记录" : "记录预约、攻略和旅行见闻")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             }
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 14)
-                        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
-                                .allowsHitTesting(false)
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .foregroundStyle(.primary)
-                    }.buttonStyle(.plain).accessibilityIdentifier("marker-note-editor")
+                            .padding(.horizontal, 16).padding(.vertical, 14)
+                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
+                                    .allowsHitTesting(false)
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .foregroundStyle(.primary)
+                        }.buttonStyle(.plain).accessibilityIdentifier("marker-note-editor")
+                    }
                 }
                 if let localError { Text(localError).foregroundStyle(.red).font(.footnote).padding(.horizontal, 6) }
             }.padding(.horizontal, 16).padding(.vertical, 20)
@@ -786,19 +1380,17 @@ private struct MarkerDetailPresentation: ViewModifier {
     var embedded = false
     let onClose: () -> Void
     var confirmationHeight: CGFloat? = nil
-    @State private var detent: PresentationDetent = .medium
     @ViewBuilder func body(content: Content) -> some View {
         if embedded { content.background(Color(uiColor: .systemBackground)) }
         else if UIDevice.current.userInterfaceIdiom == .pad {
             content.modifier(IPadMarkerDialogPresentation(allowsBackgroundInteraction: true))
         } else if edgeAttached { content.background(Color(uiColor: .systemBackground)) }
         else {
-            content.presentationDetents(confirmationHeight.map { [.height($0)] } ?? [.height(80), .medium, .large], selection: $detent)
+            content
+                .presentationDetents(confirmationHeight.map { [.height($0)] } ?? [.large])
                 .animation(.easeInOut(duration: 0.22), value: confirmationHeight)
-                .presentationBackgroundInteraction(.enabled)
                 .presentationBackground(Color(uiColor: .systemBackground))
                 .presentationDragIndicator(.visible)
-                .onChange(of: detent) { _, value in if value == .height(80) { onClose() } }
         }
     }
 }

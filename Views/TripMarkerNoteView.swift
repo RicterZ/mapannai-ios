@@ -35,53 +35,6 @@ struct TripMarkerNoteSection: View {
     }
 }
 
-/// Shared notes stay available below the selected trip without changing the map context.
-struct GeneralMarkerNoteSection: View {
-    let marker: Marker
-    @State private var expanded = false
-    @State private var preview: NoteImageSelection?
-    private var content: String { NoteContent.hasContent(marker.content.markdownContent) ? marker.content.markdownContent : "" }
-    private var cover: String? { PlaceImage.general(marker) }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Divider().padding(.vertical, 4)
-            if content.isEmpty && cover == nil {
-                JourneyEditorHeading(title: "通用笔记")
-                Text("还没有通用笔记").font(.footnote).foregroundStyle(.secondary)
-            } else {
-                DisclosureGroup(isExpanded: $expanded) {
-                    if let cover, let url = imageURL(cover) {
-                        MarkerCoverBanner {
-                            AsyncImage(url: url) { phase in
-                                if let image = phase.image { image.resizable().scaledToFill() }
-                                else { Color(uiColor: .secondarySystemBackground) }
-                            }
-                        }.clipShape(RoundedRectangle(cornerRadius: 8))
-                            .onTapGesture { preview = NoteImageSelection(url: url) }
-                            .accessibilityLabel("预览通用封面").accessibilityAddTraits(.isButton)
-                            .accessibilityIdentifier("marker-general-cover")
-                    }
-                    if !content.isEmpty { TripNoteHTML(html: content).accessibilityIdentifier("marker-general-note") }
-                } label: {
-                    HStack(spacing: 12) {
-                        if !expanded, let cover, let url = imageURL(cover) {
-                            AsyncImage(url: url) { image in image.resizable().scaledToFill() }
-                                placeholder: { Color(uiColor: .secondarySystemBackground) }
-                                .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("通用笔记").font(.subheadline.weight(.medium))
-                            if !expanded, !NoteContent.excerpt(content).isEmpty {
-                                Text(NoteContent.excerpt(content)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                    }.padding(.vertical, 4)
-                }.tint(.secondary).accessibilityIdentifier("marker-general-disclosure")
-            }
-        }.fullScreenCover(item: $preview) { NoteImagePreview(url: $0.url) }
-    }
-}
-
 /// One sheet owns every scope, so switching never replaces a draft or its opening version.
 struct MarkerScopeEditorView: View {
     @ObservedObject var store: AppStore
@@ -112,7 +65,7 @@ struct MarkerScopeEditorView: View {
         let trips = MarkerPresentation.memberships(for: marker.id, trips: store.trips).map(\.trip)
         let scope = MarkerRepository.scope(store.api)
         _context = State(initialValue: Context(marker: marker, trips: trips, client: store.api, scope: scope))
-        _selected = State(initialValue: trips.first { $0.id == defaultTripID }?.id ?? "")
+        _selected = State(initialValue: trips.first { $0.id == defaultTripID }?.id ?? trips.first?.id ?? "")
         var draft = MarkerDraft(marker: marker); draft.noteScope = scope
         _globalDraft = State(initialValue: draft); _globalBaseline = State(initialValue: draft)
     }
@@ -151,7 +104,7 @@ struct MarkerScopeEditorView: View {
                 }
                 ZStack {
                     MarkerEditorView(store: store, initial: globalDraft, embedded: true,
-                        onSaved: { globalBaseline = globalDraft; status = "通用资料已提交" }, scopeManaged: true,
+                        onSaved: { globalBaseline = globalDraft; status = "地点资料已提交" }, scopeManaged: true,
                         onDraftChange: { updated in
                             if updated != globalDraft { status = nil }
                             globalDraft = updated
@@ -213,7 +166,7 @@ struct MarkerScopeEditorView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
-                    scopePill(id: "", title: "通用资料", emoji: nil, hasDraft: globalChanged, identifier: "edit-scope-general")
+                    scopePill(id: "", title: "地点资料", emoji: nil, hasDraft: globalChanged, identifier: "edit-scope-general")
                     ForEach(context.trips) { trip in
                         scopePill(id: trip.id, title: trip.name, emoji: trip.emoji ?? "✈️",
                                   hasDraft: notes[trip.id]?.changed == true, identifier: "edit-scope-" + trip.id)
@@ -387,19 +340,6 @@ struct MarkerScopeEditorView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("trip-note-content")
-                        let copyDisabled = draft.changed || draft.mustRefresh || NoteContent.hasContent(draft.content)
-                        Button { write(copy: true) } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "doc.on.doc").font(.subheadline)
-                                Text("复制通用攻略到本次正文").font(.subheadline.weight(.medium))
-                            }
-                            .foregroundStyle(copyDisabled ? Color(uiColor: .tertiaryLabel) : Color(uiColor: .label))
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 40)
-                            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(copyDisabled)
                     }
                     if let error = draft.error {
                         Text(error).font(.footnote).foregroundStyle(.red)

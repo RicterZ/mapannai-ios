@@ -31,6 +31,7 @@ struct HomeView: View {
     @State private var journeyPanelMoving = true
     @State private var markerPanelMoving = true
     @State private var markerDetailHeight: CGFloat = 0
+    @State private var landscapeInspectorHeight: CGFloat = 460
     @State private var markerConfirmationHeight: CGFloat?
     @State private var markerConfirmationReturnDetent: ItineraryDetent?
     @State private var markerDetailDetent: ItineraryDetent = .half
@@ -154,14 +155,13 @@ struct HomeView: View {
                 else if store.dayMapBrowsing { modalContent(mapPage) }
                 else { mapPage }
             }
-                .edgeAttachedPanel(isPresented: Binding(get: { !sidebar && (nativeJourneyPresented || store.placeSearchPresented) && (store.selectedMarker == nil || store.dayMapBrowsing || store.placeSearchPresented) && !(store.dayMapBrowsing && mapEditorActive) }, set: { if !store.placeSearchPresented { nativeJourneyPresented = $0 } }), detent: Binding(get: { store.placeSearchPresented ? searchDetent : store.dayMapBrowsing && store.selectedMarker != nil ? markerDetailDetent : sheetDetent }, set: { if store.placeSearchPresented { searchDetent = store.draft != nil && $0 == .compact ? .half : $0 } else if store.dayMapBrowsing && store.selectedMarker != nil { markerDetailDetent = $0 } else { sheetDetent = $0 } }),
-                    compactHeight: store.placeSearchPresented ? (store.searchDetailPlace != nil || store.draft != nil ? nil : 80 + geometry.safeAreaInsets.bottom) : store.dayMapBrowsing ? (store.selectedMarker != nil ? (markerConfirmationHeight ?? 80) + geometry.safeAreaInsets.bottom : DayMapPresentation.contentHeight + max(0, geometry.safeAreaInsets.bottom - 16)) : compactJourneyHeight,
-                    canDismiss: false, backgroundColor: store.placeSearchPresented || store.dayMapBrowsing ? .systemBackground : .systemGroupedBackground, animatesPresentation: !store.dayMapBrowsing || initialDayPanelReady, topContentInset: store.placeSearchPresented ? 24 : store.dayMapBrowsing ? 14 : 24, fullTopInset: store.placeSearchPresented || store.dayMapBrowsing ? 64 : 8, onHeightChange: { height in if store.dayMapBrowsing && !store.placeSearchPresented { if store.selectedMarker != nil { markerDetailHeight = height } else { visibleDayPanelHeight = height }; initialDayPanelReady = true } }, onMotionChange: { journeyPanelMoving = $0 }, onDismiss: { if mapEditorActive && store.draft != nil { mapDraftReady = true }; if !store.placeSearchPresented { nativeJourneyPresented = true } }) {
+                .edgeAttachedPanel(isPresented: Binding(get: { !sidebar && (nativeJourneyPresented || store.placeSearchPresented) && (store.selectedMarker == nil || store.dayMapBrowsing || store.placeSearchPresented) && !(store.dayMapBrowsing && mapEditorActive) }, set: { if !store.placeSearchPresented { nativeJourneyPresented = $0 } }), detent: Binding(get: { store.placeSearchPresented ? searchDetent : sheetDetent }, set: { if store.placeSearchPresented { searchDetent = store.draft != nil && $0 == .compact ? .half : $0 } else { sheetDetent = $0 } }),
+                    compactHeight: store.placeSearchPresented ? (store.searchDetailPlace != nil || store.draft != nil ? nil : 80 + geometry.safeAreaInsets.bottom) : store.dayMapBrowsing ? DayMapPresentation.contentHeight + max(0, geometry.safeAreaInsets.bottom - 16) : compactJourneyHeight,
+                    canDismiss: false, backgroundColor: store.placeSearchPresented || store.dayMapBrowsing ? .systemBackground : .systemGroupedBackground, animatesPresentation: !store.dayMapBrowsing || initialDayPanelReady, topContentInset: store.placeSearchPresented ? 24 : store.dayMapBrowsing ? 14 : 24, fullTopInset: store.placeSearchPresented || store.dayMapBrowsing ? 64 : 8, onHeightChange: { height in if store.dayMapBrowsing && !store.placeSearchPresented { visibleDayPanelHeight = height; initialDayPanelReady = true } }, onMotionChange: { journeyPanelMoving = $0 }, onDismiss: { if mapEditorActive && store.draft != nil { mapDraftReady = true }; if !store.placeSearchPresented { nativeJourneyPresented = true } }) {
                     ZStack {
                       Group {
                     if store.dayMapBrowsing {
                         ZStack(alignment: .top) {
-                          ZStack(alignment: .top) {
                             if let trip = store.trip, let day = store.day {
                               GeometryReader { panelGeometry in
                                 let halfHeight = (geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom) * 0.5
@@ -180,10 +180,10 @@ struct HomeView: View {
                                 .frame(height: journeyPanelMoving && settledDayDetailHeight > 0 ? max(settledDayDetailHeight, detailHeight) : detailHeight, alignment: .top)
                                 .onAppear { settledDayDetailHeight = detailHeight }
                                 .onChange(of: detailHeight) { _, height in
-                                    if !journeyPanelMoving && store.selectedMarker == nil { settledDayDetailHeight = height }
+                                    if !journeyPanelMoving { settledDayDetailHeight = height }
                                 }
                                 .onChange(of: journeyPanelMoving) { _, moving in
-                                    if !moving && store.selectedMarker == nil { settledDayDetailHeight = detailHeight }
+                                    if !moving { settledDayDetailHeight = detailHeight }
                                 }
                                 .fullScreenCover(item: $editingTrip) { TripEditorView(store: store, trip: $0) }
                               }
@@ -192,25 +192,28 @@ struct HomeView: View {
                                 .accessibilityHidden(dayDetailProgress < 0.5)
                                 .accessibilityIdentifier("phone-itinerary-panel")
                             }
-                            DayMapJourneyView(store: store, showsGrabber: false) { store.endDayMapBrowsing(); mapEntered = false }
+                            DayMapJourneyView(store: store, showsGrabber: false, onExpand: { setJourneyDetent(.half) }) { store.endDayMapBrowsing(); mapEntered = false }
                                 .opacity(1 - dayDetailProgress)
                                 .allowsHitTesting(dayDetailProgress < 0.5)
                                 .accessibilityHidden(dayDetailProgress > 0.5)
                                 .frame(maxHeight: .infinity, alignment: .top)
                                 .ignoresSafeArea(.container, edges: .bottom)
-                          }
-                          .opacity(store.selectedMarker == nil ? 1 : 0)
-                          .allowsHitTesting(store.selectedMarker == nil)
-                          .accessibilityHidden(store.selectedMarker != nil)
-                          if let marker = store.selectedMarker {
-                              MarkerDetailView(store: store, marker: marker, edgeAttached: true,
-                                compact: markerDetailDetent == .compact && markerConfirmationHeight == nil, onExpand: { markerDetailDetent = .half }, onConfirmationHeight: setMarkerConfirmationHeight, onClose: {
-                                  restoreJourneyAfterMarker(); store.selectedMarker = nil
-                              }, onNavigateItinerary: {
-                                  expanded = true; markerReturnDetent = .half; markerReturnExpanded = true
-                              }).transition(.opacity)
-                          }
-                        }.animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: store.selectedMarker != nil)
+                        }
+                        .sheet(isPresented: Binding(
+                            get: { !sidebar && store.dayMapBrowsing && !store.placeSearchPresented && store.selectedMarker != nil && store.draft == nil && !mapEditorActive && (UIDevice.current.userInterfaceIdiom != .pad || sheetDetent == .full) },
+                            set: { if !$0 { store.selectedMarker = nil } }
+                        ), onDismiss: {
+                            if mapEditorActive && store.draft != nil { mapDraftReady = true }
+                        }) {
+                            if let marker = store.selectedMarker {
+                                MarkerDetailView(store: store, marker: marker, edgeAttached: false, onClose: {
+                                    store.selectedMarker = nil
+                                }, onNavigateItinerary: {
+                                    store.selectedMarker = nil
+                                    setJourneyDetent(.half)
+                                })
+                            }
+                        }
                     } else {
                         modalContent(panelWorkspace(sidebar: false))
                             .presentationDetents([.height(compactJourneyHeight), .medium, .large], selection: nativeJourneyDetent)
@@ -277,7 +280,7 @@ struct HomeView: View {
                     if ProcessInfo.processInfo.arguments.contains("--ai-planner-demo") { aiPlanner.presented = true }
                 }
                 .onChange(of: store.selectedMarker?.id) { _, id in
-                    guard !sidebar, !store.placeSearchPresented else { return }
+                    guard !sidebar, !store.placeSearchPresented, !store.dayMapBrowsing else { return }
                     guard id != nil else {
                         restoreJourneyAfterMarker()
                         return
@@ -715,7 +718,8 @@ struct HomeView: View {
     }
 
     private func mapContent(layout: MapLayout, topInset: CGFloat, bottomInset: CGFloat, leftInset: CGFloat) -> some View {
-        ZStack(alignment: .topLeading) {
+        let showIPadFloatingDetail = UIDevice.current.userInterfaceIdiom == .pad && !store.placeSearchPresented && store.selectedMarker != nil && store.draft == nil && !mapEditorActive && (layout.usesSidebar || (store.dayMapBrowsing && sheetDetent != .full))
+        return ZStack(alignment: .topLeading) {
             MapSurface(store: store, settings: settings, onOpenSettings: { showSettings = true })
                 .transaction { $0.animation = nil; $0.disablesAnimations = true }
                 .ignoresSafeArea()
@@ -730,7 +734,7 @@ struct HomeView: View {
                 }.font(.system(size: 19, weight: .regular)).foregroundStyle(.primary).buttonStyle(.plain)
                     .padding(.horizontal, 16).padding(.top, 8)
             }
-            if AIPlannerStore.entryEnabled && !settings.hideAIChatIcon && (!aiPresented || layout.usesSidebar) {
+            if AIPlannerStore.entryEnabled && !settings.hideAIChatIcon && !showIPadFloatingDetail && (!aiPresented || layout.usesSidebar) {
                 Button {
                     if aiPresented { aiPlanner.close() } else { aiPlanner.presented = true }
                 } label: {
@@ -757,26 +761,43 @@ struct HomeView: View {
                     .accessibilityHidden(aiPresented)
                 locationButton.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 20).padding(.bottom, 20)
-                if !store.placeSearchPresented, let marker = store.selectedMarker, store.draft == nil, !mapEditorActive {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        MarkerDetailView(store: store, marker: marker, edgeAttached: false,
-                            onConfirmationHeight: setMarkerConfirmationHeight, onClose: {
-                                store.selectedMarker = nil
-                                restoreJourneyAfterMarker()
-                            }, onNavigateItinerary: {
-                                store.beginDayMapBrowsing(focus: false)
-                                nativeJourneyPresented = true
-                            })
-                            .frame(width: layout.sidebarWidth)
-                            .frame(maxHeight: .infinity)
-                            .background(Color(uiColor: .systemBackground))
-                            .overlay(alignment: .leading) { Divider() }
-                    }
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-                }
             }
-            if !layout.usesSidebar, !store.placeSearchPresented, store.selectedMarker != nil, markerDetailDetent != .full {
+            if showIPadFloatingDetail, let marker = store.selectedMarker {
+                let maxFloatingHeight: CGFloat = layout.usesSidebar
+                    ? max(320, layout.height - 28)
+                    : (sheetDetent == .half ? max(240, layout.height * 0.46) : max(320, layout.height - DayMapPresentation.contentHeight - 40))
+                let floatingWidth: CGFloat = layout.usesSidebar ? min(360, layout.sidebarWidth) : min(380, layout.width - 28)
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    MarkerDetailView(store: store, marker: marker, edgeAttached: false, embedded: true,
+                        onConfirmationHeight: setMarkerConfirmationHeight,
+                        onContentHeight: { landscapeInspectorHeight = $0 },
+                        onClose: {
+                            store.selectedMarker = nil
+                            restoreJourneyAfterMarker()
+                        }, onNavigateItinerary: {
+                            store.beginDayMapBrowsing(focus: false)
+                            nativeJourneyPresented = true
+                        })
+                        .frame(width: floatingWidth,
+                               height: min(max(196, markerConfirmationHeight ?? landscapeInspectorHeight), maxFloatingHeight),
+                               alignment: .top)
+                        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
+                        .shadow(color: Color.black.opacity(0.14), radius: 18, x: 0, y: 6)
+                        .padding(.top, 14)
+                        .padding(.trailing, 14)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .zIndex(4)
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            }
+            if !layout.usesSidebar, !store.placeSearchPresented, !store.dayMapBrowsing, store.selectedMarker != nil, markerDetailDetent != .full {
                 Button { location.request { store.cycleLocationMode() } } label: {
                     Image(systemName: store.locationMode.symbol).font(.system(size: 19)).foregroundStyle(.primary)
                         .frame(width: 44, height: 44).background(Color(uiColor: .systemBackground), in: Circle())

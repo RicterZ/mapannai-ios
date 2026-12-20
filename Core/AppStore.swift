@@ -113,6 +113,7 @@ struct DayEditorDraft: Identifiable {
     private var itineraryWriteGeneration = UUID()
     private var itineraryRollbacks: [() -> Void] = []
     @Published var itineraryEditingDayID: String?
+    @Published var selectedStopID: String?
     var itineraryDraftOnly = false
     var draftWrites: [(APIClient) async throws -> Void] = []
 
@@ -1302,7 +1303,8 @@ struct DayEditorDraft: Identifiable {
         routeCandidates = []
         routeSelectionRequest = UUID()
     }
-    func selectMapMarker(_ marker: Marker) {
+    func selectMapMarker(_ marker: Marker, stopID: String? = nil) {
+        selectedStopID = stopID
         if dayMapBrowsing && !placeSearchPresented {
             focusDayMapMarker(marker.id, moveCamera: false)
             openDayMapPlaceDetails(marker.id)

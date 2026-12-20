@@ -120,8 +120,11 @@ private struct EdgePanelPresenter: UIViewControllerRepresentable {
                         panel?.containerView?.setNeedsLayout()
                     }
                     if host.view.backgroundColor != value.backgroundColor {
+                        let isClear = value.backgroundColor == .clear
                         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.22) {
                             host.view.backgroundColor = self.value.backgroundColor
+                            host.view.clipsToBounds = !isClear
+                            self.panel?.grabberArea.viewWithTag(1)?.alpha = isClear ? 0 : 1
                             self.panel?.containerView?.setNeedsLayout()
                             self.panel?.containerView?.layoutIfNeeded()
                         }
@@ -185,7 +188,7 @@ private struct EdgePanelPresenter: UIViewControllerRepresentable {
         private var verticalScroll: UIScrollView?
         private var draggingHeader = false
         private var pausedScrolls: [(scroll: UIScrollView, offset: CGPoint)] = []
-        private let grabberArea = UIView()
+        let grabberArea = UIView()
         private let dimming = BackgroundTouchView()
         override var shouldRemovePresentersView: Bool { false }
         override var frameOfPresentedViewInContainerView: CGRect {
@@ -223,13 +226,16 @@ private struct EdgePanelPresenter: UIViewControllerRepresentable {
             presentedViewController.view.insetsLayoutMarginsFromSafeArea = false
             presentedView.layer.cornerRadius = 28
             presentedView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-            presentedView.layer.cornerCurve = .continuous; presentedView.clipsToBounds = true
+            presentedView.layer.cornerCurve = .continuous
+            let isClear = coordinator?.value.backgroundColor == .clear
+            presentedView.clipsToBounds = !isClear
             grabberArea.backgroundColor = .clear
             grabberArea.accessibilityLabel = "面板高度"
             grabberArea.isAccessibilityElement = true
             grabberArea.accessibilityTraits = .button
             let line = UIView(frame: CGRect(x: 0, y: 8, width: 36, height: 5))
             line.backgroundColor = .tertiaryLabel; line.layer.cornerRadius = 2.5; line.tag = 1
+            line.alpha = isClear ? 0 : 1
             grabberArea.addSubview(line)
             let drag = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
             drag.delegate = self

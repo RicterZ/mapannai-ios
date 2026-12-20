@@ -1006,7 +1006,7 @@ private struct RoutePlaceSelectionButton: View {
                     .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Button { store.selectMapMarker(marker) } label: {
+                        Button { store.selectMapMarker(marker, stopID: stop?.id) } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(alignment: .center, spacing: 6) {
                                     PlaceIconView(emoji: marker.icon.emoji, size: 17)
@@ -1035,7 +1035,7 @@ private struct RoutePlaceSelectionButton: View {
                                 .padding(.top, 1)
                         }
                         if PlaceImage.image(marker: marker, trips: store.trips, tripID: owningTrip?.id) != nil {
-                            Button { store.selectMapMarker(marker) } label: {
+                            Button { store.selectMapMarker(marker, stopID: stop?.id) } label: {
                                 Color.clear.frame(height: 118)
                                     .accessibilityElement()
                                     .accessibilityLabel("地点照片")
