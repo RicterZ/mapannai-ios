@@ -33,6 +33,7 @@ struct JourneyDaysContents: View {
         var id: String { rawValue }
     }
     @State private var activeCover: ActiveCover?
+    @State private var pendingGuideDay: TripDay?
     @State private var deletion: TripDay?
     @State private var pendingInitialDayID: String?
     @State private var initialDayScrollInitialized = false
@@ -219,10 +220,19 @@ struct JourneyDaysContents: View {
             })
         }
         }
-            .fullScreenCover(item: $activeCover) { cover in
+            .fullScreenCover(item: $activeCover, onDismiss: {
+                if let target = pendingGuideDay {
+                    pendingGuideDay = nil
+                    if let onSelectDay { onSelectDay(target) }
+                    else { store.select(trip: trip, day: target); store.beginDayMapBrowsing() }
+                }
+            }) { cover in
                 switch cover {
                 case .guide:
-                    JourneyGuideView(store: store, trip: trip, markers: store.markers)
+                    JourneyGuideView(store: store, trip: trip, markers: store.markers) { day in
+                        pendingGuideDay = day
+                        activeCover = nil
+                    }
                 case .edit:
                     TripEditorView(store: store, trip: trip).presentationDragIndicator(.visible)
                 }
@@ -459,6 +469,7 @@ struct JourneyArchiveView: View {
     @State private var transferHeading: ArchiveTransferHeading?
     @State private var initialDayID: String?
     @State private var activeCover: ArchiveCover?
+    @State private var pendingGuideSelection: (trip: Trip, day: TripDay)?
     @State private var sharing: Trip?
     @State private var deleting: Trip?
     @State private var independentDetail: Marker?
@@ -623,6 +634,10 @@ struct JourneyArchiveView: View {
         }
         .fullScreenCover(item: $activeCover, onDismiss: {
             if !mapVisible, store.tripSaveRecovery != nil { store.tripSaveRecovery = nil }
+            if let pending = pendingGuideSelection {
+                pendingGuideSelection = nil
+                onSelect(pending.trip, pending.day)
+            }
         }) { cover in
             switch cover {
             case .create:
@@ -630,7 +645,10 @@ struct JourneyArchiveView: View {
             case .edit(let trip):
                 TripEditorView(store: store, trip: trip)
             case .guide(let trip):
-                JourneyGuideView(store: store, trip: trip, markers: store.markers)
+                JourneyGuideView(store: store, trip: trip, markers: store.markers) { day in
+                    pendingGuideSelection = (trip, day)
+                    activeCover = nil
+                }
             case .recoverEdit(let draft):
                 TripEditorView(store: store, trip: draft.trip, initial: draft)
             case .recoverCreate(let draft):

@@ -22,6 +22,7 @@ struct DayDetailPage: View {
     let onMap: () -> Void
     @State private var editingPlaces = false
     @State private var newChainRequest: ChainEditRequest?
+    @State private var showingGuide = false
     @State private var pagingDayID: String?
     @State private var cachedDistances: [String: Double] = [:]
     // Only the date strip observes frame-by-frame progress, not the paged lists.
@@ -42,30 +43,58 @@ struct DayDetailPage: View {
                         .disabled(editingPlaces)
                     if editingPlaces {
                         DayEditingDoneButton(editing: $editingPlaces)
-                    } else if store.canEditItinerary {
+                    } else {
                         HStack(spacing: 6) {
-                            Button { store.beginAddingPlace(to: day) } label: {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundStyle(.primary)
-                                    .frame(width: 32, height: 32)
-                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
-                                    .frame(width: 36, height: 44)
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                                .accessibilityLabel("添加地点")
-                                .accessibilityIdentifier("day-search-add-place")
-                            Menu {
-                                Button("整理与排序", systemImage: "arrow.up.arrow.down") {
-                                    withAnimation(AppMotion.listMutation(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
-                                        editingPlaces = true
+                            if !sidebarNavigation {
+                                Button(action: onMap) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "map")
+                                            .font(.system(size: 13, weight: .semibold))
+                                        Text("地图")
+                                            .font(.caption.weight(.semibold))
                                     }
+                                    .fixedSize()
+                                    .foregroundStyle(.primary)
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 32)
+                                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
-                                Button("新建路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
-                                    newChainRequest = ChainEditRequest(day: day, index: nil, ids: [])
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("查看单日地图")
+                                .accessibilityIdentifier(mapIdentifier)
+                            }
+                            if store.canEditItinerary {
+                                Button { store.beginAddingPlace(to: day) } label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                        .frame(width: 32, height: 32)
+                                        .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                                        .frame(width: 36, height: 44)
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                    .accessibilityLabel("添加地点")
+                                    .accessibilityIdentifier("day-search-add-place")
+                            }
+                            Menu {
+                                Button("全程导览", systemImage: "map") {
+                                    showingGuide = true
                                 }
-                                Button("编辑当日标题", systemImage: "pencil") {
-                                    store.beginDayEditor(trip: trip, day: day)
+                                if store.canEditItinerary {
+                                    Divider()
+                                    Button("整理与排序", systemImage: "arrow.up.arrow.down") {
+                                        withAnimation(AppMotion.listMutation(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+                                            editingPlaces = true
+                                        }
+                                    }
+                                    Button("新建路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                                        newChainRequest = ChainEditRequest(day: day, index: nil, ids: [])
+                                    }
+                                    Button("编辑当日标题", systemImage: "pencil") {
+                                        store.beginDayEditor(trip: trip, day: day)
+                                    }
                                 }
                             } label: {
                                 Image(systemName: "ellipsis")
@@ -101,6 +130,15 @@ struct DayDetailPage: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(.container, edges: .bottom)
             .sheet(item: $newChainRequest) { ChainEditorView(store: store, request: $0) }
+            .fullScreenCover(isPresented: $showingGuide) {
+                JourneyGuideView(store: store, trip: trip, markers: store.markers) { target in
+                    pagingDayID = target.id
+                    store.select(trip: trip, day: target, focus: false)
+                    if !sidebarNavigation {
+                        store.beginDayMapBrowsing()
+                    }
+                }
+            }
             .sheet(item: Binding(
                 get: { (store.dayMapBrowsing || sidebarNavigation) && store.dayEditorDraft?.tripID == trip.id ? store.dayEditorDraft : nil },
                 set: { if $0 == nil, store.dayEditorDraft?.tripID == trip.id { store.dayEditorDraft = nil } }
@@ -142,12 +180,12 @@ struct DayDetailPage: View {
                 }.journeyBareBackground
                 ToolbarItem(placement: .topBarTrailing) {
                     if editingPlaces { DayEditingDoneButton(editing: $editingPlaces) }
-                    else if !sidebarNavigation {
+                    else if showsNavigation && !sidebarNavigation {
                         Button(action: onMap) {
-                            Image(systemName: sidebarNavigation ? "sidebar.left" : "map")
+                            Image(systemName: "map")
                                 .font(.system(size: 20, weight: .regular)).foregroundStyle(Color(uiColor: .label))
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel(sidebarNavigation ? "收起行程" : "地图")
+                        }.accessibilityLabel("地图")
                             .accessibilityIdentifier(mapIdentifier).buttonStyle(.plain)
                     }
                 }.journeyBareBackground

@@ -6,6 +6,8 @@ struct JourneyGuideView: View {
     let store: AppStore
     let trip: Trip
     let markers: [Marker]
+    var initialDayID: String? = nil
+    var onSelectDay: ((TripDay) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,7 +16,19 @@ struct JourneyGuideView: View {
     @State private var selectedDayID: String?
     @State private var error: String?
     @State private var selectedMarker: Marker?
+    init(store: AppStore, trip: Trip, markers: [Marker], initialDayID: String? = nil, onSelectDay: ((TripDay) -> Void)? = nil) {
+        self.store = store
+        self.trip = trip
+        self.markers = markers
+        self.initialDayID = initialDayID
+        self.onSelectDay = onSelectDay
+        _selectedDayID = State(initialValue: initialDayID)
+    }
     private var days: [TripDay] { trip.days.sorted { ($0.date, $0.id) < ($1.date, $1.id) } }
+    private var selectedDay: TripDay? {
+        guard let selectedDayID else { return nil }
+        return days.first { $0.id == selectedDayID }
+    }
     private var scopeTrip: Trip {
         var copy = trip
         if let selectedDayID { copy.days = days.filter { $0.id == selectedDayID } }
@@ -73,6 +87,13 @@ struct JourneyGuideView: View {
                 .accessibilityLabel("关闭")
                 .accessibilityIdentifier("guide-close")
             }
+            .overlay(alignment: .topTrailing) {
+                if let onSelectDay, !days.isEmpty {
+                    topDayDetailControl(onSelectDay: onSelectDay)
+                        .padding(.trailing, 14)
+                        .padding(.top, 4)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if days.count > 1 {
                     bottomDayStrip
@@ -82,7 +103,13 @@ struct JourneyGuideView: View {
             }
             .sheet(item: $selectedMarker) { marker in
                 MarkerDetailView(store: store, marker: marker, usesDayContext: false, noteTripID: trip.id,
-                    onClose: { selectedMarker = nil }, onNavigateItinerary: { selectedMarker = nil })
+                    onClose: { selectedMarker = nil }, onNavigateItinerary: {
+                        let target = store.day.flatMap { current in days.first { $0.id == current.id } }
+                        selectedMarker = nil
+                        if let target, let onSelectDay {
+                            openDayDetail(target, action: onSelectDay)
+                        }
+                    })
             }
             .task {
                 do {
@@ -91,6 +118,88 @@ struct JourneyGuideView: View {
                 } catch is CancellationError {} catch { self.error = "请重新打开后重试。" }
             }
         }
+    }
+
+    private func openDayDetail(_ day: TripDay, action: @escaping (TripDay) -> Void) {
+        action(day)
+        dismiss()
+    }
+
+    @ViewBuilder
+    private func topDayDetailControl(onSelectDay: @escaping (TripDay) -> Void) -> some View {
+        let targetDay: (index: Int, day: TripDay)? = {
+            if let current = selectedDay, let idx = days.firstIndex(where: { $0.id == current.id }) {
+                return (idx, current)
+            }
+            if days.count == 1, let only = days.first {
+                return (0, only)
+            }
+            return nil
+        }()
+
+        Group {
+            if let target = targetDay {
+                let accent = Color(uiColor: RouteLineAppearance.color(target.day.colorIndex ?? target.index))
+                Button {
+                    openDayDetail(target.day, action: onSelectDay)
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 7, height: 7)
+                        Text(days.count == 1 ? "当日行程" : "第\(target.index + 1)天行程")
+                            .font(.footnote.weight(.semibold))
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 13)
+                    .frame(height: 40)
+                    .modifier(GuideGlassSurface(shape: Capsule()))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(days.count == 1 ? "进入当日行程详情" : "进入第\(target.index + 1)天日详情")
+                .accessibilityIdentifier("guide-open-day-detail")
+            } else {
+                Menu {
+                    ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                        let dateStr = JourneyDayCardContent.dateFormatter.string(from: Date.fromDay(day.date))
+                        Button {
+                            openDayDetail(day, action: onSelectDay)
+                        } label: {
+                            let label = day.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                                ? "第\(index + 1)天 · \(day.title!)"
+                                : "第\(index + 1)天 · \(dateStr)"
+                            Text(label)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("每日行程")
+                            .font(.footnote.weight(.semibold))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 13)
+                    .frame(height: 40)
+                    .modifier(GuideGlassSurface(shape: Capsule()))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择日期进入日详情")
+                .accessibilityIdentifier("guide-day-menu")
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selectedDayID)
     }
 
     @ViewBuilder
@@ -247,7 +356,19 @@ struct JourneyGuideMapCard: View {
             JourneyGuidePreviewMap(store: store, trip: trip, markers: markers, height: height)
                 .allowsHitTesting(false)
             VStack {
-                HStack {
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "map")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(trip.days.count > 1 ? "全程导览 · \(trip.days.count)天" : "全程导览")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay { Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5) }
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 11, weight: .semibold))

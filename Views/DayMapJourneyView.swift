@@ -265,12 +265,17 @@ struct DayMapJourneyView: View {
 
     private var expandIconButton: some View {
         Button(action: onExpand) {
-            Image(systemName: "chevron.up")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
-                .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("行程")
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(Color(uiColor: .label))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("展开全天行程")
@@ -465,6 +470,7 @@ struct DayMapJourneyView: View {
                 .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("day-map-chain")
         .simultaneousGesture(
             DragGesture(minimumDistance: 28, coordinateSpace: .local)

@@ -471,6 +471,16 @@ struct JourneyDayCardContent: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             placeCount
             Spacer(minLength: 0)
+            if !sharing {
+                HStack(spacing: 3) {
+                    Text("详情")
+                        .font(.caption.weight(.medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Color(uiColor: .secondaryLabel))
+                .accessibilityHidden(true)
+            }
         }
     }
 

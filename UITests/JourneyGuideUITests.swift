@@ -62,6 +62,41 @@ final class JourneyGuideUITests: XCTestCase {
         try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/mapannai-guide-day-verified.png"))
     }
 
+    @MainActor func testGuideToDayDetailAndDayMapRoundTrip() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "--archive-preview", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+
+        let tripCard = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "archive-trip-")).firstMatch
+        XCTAssertTrue(tripCard.waitForExistence(timeout: 10))
+        tripCard.tap()
+
+        let guide = app.buttons["journey-guide"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 8))
+        guide.tap()
+
+        XCTAssertTrue(app.buttons["guide-day-menu"].firstMatch.waitForExistence(timeout: 8))
+
+        let day2Filter = app.buttons["guide-day-filter-day-2"].firstMatch
+        XCTAssertTrue(day2Filter.waitForExistence(timeout: 5))
+        day2Filter.tap()
+
+        let openDayDetail = app.buttons["guide-open-day-detail"].firstMatch
+        XCTAssertTrue(openDayDetail.waitForExistence(timeout: 5))
+        openDayDetail.tap()
+
+        let mapButton = app.buttons["map-day-map"].firstMatch
+        XCTAssertTrue(mapButton.waitForExistence(timeout: 8))
+        XCTAssertTrue(mapButton.isHittable)
+        mapButton.tap()
+
+        let expandButton = app.buttons["day-map-expand"].firstMatch
+        XCTAssertTrue(expandButton.waitForExistence(timeout: 8))
+        expandButton.tap()
+
+        XCTAssertTrue(mapButton.waitForExistence(timeout: 8))
+    }
+
     @MainActor func testIPadGuideOpensAfterSwitchingTrips() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad guide verification")
         XCUIDevice.shared.orientation = .landscapeLeft

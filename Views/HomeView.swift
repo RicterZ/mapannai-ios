@@ -190,12 +190,14 @@ struct HomeView: View {
                                 .opacity(dayDetailProgress)
                                 .allowsHitTesting(dayDetailProgress > 0.5)
                                 .accessibilityHidden(dayDetailProgress < 0.5)
+                                .zIndex(dayDetailProgress > 0.5 ? 1 : 0)
                                 .accessibilityIdentifier("phone-itinerary-panel")
                             }
                             DayMapJourneyView(store: store, showsGrabber: false, onExpand: { setJourneyDetent(.half) }) { store.endDayMapBrowsing(); mapEntered = false }
                                 .opacity(1 - dayDetailProgress)
                                 .allowsHitTesting(dayDetailProgress < 0.5)
                                 .accessibilityHidden(dayDetailProgress > 0.5)
+                                .zIndex(dayDetailProgress > 0.5 ? 0 : 1)
                                 .frame(maxHeight: .infinity, alignment: .top)
                                 .ignoresSafeArea(.container, edges: .bottom)
                         }
