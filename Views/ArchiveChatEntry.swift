@@ -10,8 +10,8 @@ struct ArchiveChatEntry: View {
     @State private var historyPresented = false
     @State private var resumeAfterHistory = false
     @FocusState private var inputFocused: Bool
-    @ScaledMetric(relativeTo: .title3) private var headingSize = 20
-    @ScaledMetric(relativeTo: .body) private var inputHeight = 52
+    @ScaledMetric(relativeTo: .title3) private var headingSize = 19
+    @ScaledMetric(relativeTo: .body) private var inputHeight = 44
     private var configurationReady: Bool { (try? planner.configuration.validated()) != nil }
     private var input: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -27,31 +27,32 @@ struct ArchiveChatEntry: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.primary)
-                    Text("聊聊下一程")
-                        .font(.system(size: headingSize, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .center, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Text("聊聊下一程")
+                            .font(.system(size: headingSize, weight: .semibold))
+                    }
+                    Spacer(minLength: 8)
+                    if !planner.conversations.isEmpty {
+                        Button { inputFocused = false; historyPresented = true } label: {
+                            Label("会话记录", systemImage: "clock.arrow.circlepath")
+                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 10).frame(height: 28)
+                                .background(Color(uiColor: .systemBackground), in: Capsule())
+                                .overlay { Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5) }
+                                .contentShape(Capsule())
+                        }.buttonStyle(.plain)
+                            .accessibilityIdentifier("archive-chat-history")
+                    }
                 }
-                Spacer(minLength: 8)
-                if !planner.conversations.isEmpty {
-                    Button { inputFocused = false; historyPresented = true } label: {
-                        Label("会话记录", systemImage: "clock.arrow.circlepath")
-                            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Color(uiColor: .systemBackground), in: Capsule())
-                            .overlay { Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5) }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityIdentifier("archive-chat-history")
-                }
+                Text("目的地、想做的事，或一个想法。")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            Text("目的地、想做的事，或一个想法。")
-                .font(.footnote).foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 if snapshotOnly {
                     Text(text.isEmpty ? "想去哪儿，或想怎么走？" : text)
@@ -66,51 +67,54 @@ struct ArchiveChatEntry: View {
                     let canSend = planner.ready && !planner.busy
                     Button(action: submit) {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(canSend ? Color(uiColor: .systemBackground) : Color(uiColor: .tertiaryLabel))
-                            .frame(width: 32, height: 32)
+                            .frame(width: 30, height: 30)
                             .background(canSend ? Color(uiColor: .label) : Color(uiColor: .quaternarySystemFill), in: Circle())
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                            .contentShape(Circle())
                     }.buttonStyle(.plain).disabled(!canSend)
                         .accessibilityLabel("发送").accessibilityIdentifier("archive-chat-send")
                 }
             }
-            .padding(.leading, 16).padding(.trailing, input.isEmpty ? 16 : 6)
+            .padding(.leading, 14).padding(.trailing, input.isEmpty ? 14 : 7)
             .frame(minHeight: inputHeight)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color(uiColor: .separator).opacity(0.16), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
             .id("archive-chat-input-area")
             if let recent = planner.busy ? planner.conversation : planner.conversations.first {
-                Divider().padding(.top, 2)
-                Button {
-                    inputFocused = false
-                    Task { @MainActor in
-                        if !planner.busy { planner.activeID = recent.id; planner.error = nil }
-                        planner.presented = true
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "bubble.left.and.text.bubble.right")
-                            .font(.caption).foregroundStyle(.tertiary)
-                        Text((planner.busy ? "正在回复 · " : "上次聊到 · ") + recent.title)
-                            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("archive-chat-recent")
+                VStack(alignment: .leading, spacing: 8) {
+                    Divider()
+                    Button {
+                        inputFocused = false
+                        Task { @MainActor in
+                            if !planner.busy { planner.activeID = recent.id; planner.error = nil }
+                            planner.presented = true
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "bubble.left.and.text.bubble.right")
+                                .font(.caption).foregroundStyle(.tertiary)
+                            Text((planner.busy ? "正在回复 · " : "上次聊到 · ") + recent.title)
+                                .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("archive-chat-recent")
+                }
             }
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(Color(uiColor: .separator).opacity(0.18), lineWidth: 0.5)
                 .allowsHitTesting(false)
         }

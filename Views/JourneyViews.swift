@@ -956,9 +956,15 @@ struct JourneyArchiveView: View {
                     }
 
                     if !awaitingInitialCache && !showingInitialSkeleton {
+                        if !trips.isEmpty {
+                            Capsule().fill(Color(uiColor: .tertiaryLabel))
+                                .frame(width: 38, height: 2)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .accessibilityHidden(true)
+                        }
                         ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
                             .id("archive-chat-entry")
-                            .padding(.top, 8)
                         ipadSavedPlacesRail
                     }
                 }
@@ -1518,13 +1524,20 @@ struct JourneyArchiveView: View {
                     .allowsHitTesting(openedID == nil)
                 }
                 if !awaitingInitialCache && !showingInitialSkeleton {
+                    if !trips.isEmpty || !independent.isEmpty {
+                        Capsule().fill(Color(uiColor: .tertiaryLabel))
+                            .frame(width: 40, height: 2).frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                            .opacity(detailVisible ? 0 : 1)
+                    }
                     ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
                         .id("archive-chat-entry")
                         .background(GeometryReader { proxy in
                             Color.clear.preference(key: ArchiveChatFrame.self,
                                 value: proxy.frame(in: .named("journey-archive")))
                         })
-                        .padding(.top, !independent.isEmpty ? 4 : trips.isEmpty ? 4 : 16)
+                        .padding(.top, (!trips.isEmpty || !independent.isEmpty) ? 0 : 4)
                         .opacity(detailVisible ? 0 : 1)
                         .allowsHitTesting(openedID == nil)
                 }
