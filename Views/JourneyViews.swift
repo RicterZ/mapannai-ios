@@ -3059,7 +3059,7 @@ private struct ArchiveDetailDragShell<Content: View>: View {
         content
             .scaleEffect(1 - dragProgress * 0.04, anchor: .center)
             .offset(x: dragProgress * 44)
-            .opacity(1 - dragProgress * 0.18)
+            .opacity(1.0 - Double(dragProgress) * 0.18)
             .overlay {
                 if enabled {
                     ArchiveEdgeSwipeBack(
