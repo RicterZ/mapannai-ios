@@ -86,20 +86,13 @@ final class JourneyGuideUITests: XCTestCase {
         XCTAssertTrue(openDayDetail.isHittable)
         openDayDetail.tap()
 
-        let mapButton = app.buttons["map-day-map"].firstMatch
-        XCTAssertTrue(mapButton.waitForExistence(timeout: 8))
-        XCTAssertTrue(mapButton.isHittable)
+        let day2DateButton = app.buttons["day-detail-date-day-2"].firstMatch
+        XCTAssertTrue(day2DateButton.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["map-day-map"].exists)
         let panel = app.otherElements["edge-attached-panel"].firstMatch
         if panel.exists {
             XCTAssertLessThan(panel.frame.height, app.frame.height * 0.65, "Entering from guide should open day detail at half height")
         }
-        mapButton.tap()
-
-        let expandButton = app.buttons["day-map-expand"].firstMatch
-        XCTAssertTrue(expandButton.waitForExistence(timeout: 8))
-        expandButton.tap()
-
-        XCTAssertTrue(mapButton.waitForExistence(timeout: 8))
 
         // Returning from day detail entered via guide must return to guide (preserving D2 selection).
         let backButton = app.buttons["day-map-back"].firstMatch

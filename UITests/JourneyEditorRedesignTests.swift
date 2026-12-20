@@ -772,7 +772,7 @@ final class JourneyEditorRedesignTests: XCTestCase {
         let panelTop = app.otherElements["edge-attached-panel"].firstMatch.frame.minY
         XCTAssertLessThanOrEqual(titleTop - panelTop, 28)
         XCTAssertFalse(app.buttons["map-day-close"].exists)
-        XCTAssertTrue(app.buttons["map-day-map"].exists)
+        XCTAssertFalse(app.buttons["map-day-map"].exists)
         let panel = app.otherElements["edge-attached-panel"].firstMatch
         XCTAssertGreaterThan(panel.frame.minY - app.buttons["itinerary-search"].frame.maxY, 8)
         capture("Day map expanded daily detail half height")

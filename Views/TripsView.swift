@@ -45,26 +45,6 @@ struct DayDetailPage: View {
                         DayEditingDoneButton(editing: $editingPlaces)
                     } else {
                         HStack(spacing: 6) {
-                            if !sidebarNavigation {
-                                Button(action: onMap) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "map")
-                                            .font(.system(size: 13, weight: .semibold))
-                                        Text("地图")
-                                            .font(.caption.weight(.semibold))
-                                    }
-                                    .fixedSize()
-                                    .foregroundStyle(.primary)
-                                    .padding(.horizontal, 11)
-                                    .frame(height: 32)
-                                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("查看单日地图")
-                                .accessibilityIdentifier(mapIdentifier)
-                            }
                             if store.canEditItinerary {
                                 Button { store.beginAddingPlace(to: day) } label: {
                                     Image(systemName: "plus")
