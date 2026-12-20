@@ -102,7 +102,6 @@ struct DayDetailPage: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(.all, edges: .bottom)
-                    .clipped()
                     .accessibilityIdentifier("day-detail-page-" + date.id)
                     .accessibilityHidden(date.id != day.id)
                     .tag(date.id)
