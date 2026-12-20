@@ -56,12 +56,11 @@ struct JourneyGuideView: View {
         NavigationStack {
             Group {
                 if let routes {
-                    JourneyGuideMap(trip: scopeTrip, markers: markers,
+                    JourneyGuideMap(scopeKey: selectedDayID ?? "whole-trip", trip: scopeTrip, markers: markers,
                         routes: routes.filter { selectedDayID == nil || $0.dayID == selectedDayID },
                         dayNumbers: Dictionary(uniqueKeysWithValues: days.enumerated().map { ($0.element.id, $0.offset + 1) }),
                         hasBottomStrip: showsBottomControls,
                         onSelect: { selectedMarker = $0 })
-                        .id(selectedDayID ?? "whole-trip")
                         .ignoresSafeArea()
                 }
                 else if let error { ContentUnavailableView("无法生成导览", systemImage: "map", description: Text(error)) }
@@ -426,13 +425,14 @@ private struct JourneyGuidePreviewMap: View {
 }
 
 private struct JourneyGuideMap: UIViewRepresentable {
+    let scopeKey: String
     let trip: Trip
     let markers: [Marker]
     let routes: [DisplayRoute]
     let dayNumbers: [String: Int]
     let hasBottomStrip: Bool
     let onSelect: (Marker) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(trip: trip, markers: markers, routes: routes, dayNumbers: dayNumbers, hasBottomStrip: hasBottomStrip, onSelect: onSelect) }
+    func makeCoordinator() -> Coordinator { Coordinator(scopeKey: scopeKey, trip: trip, markers: markers, routes: routes, dayNumbers: dayNumbers, hasBottomStrip: hasBottomStrip, onSelect: onSelect) }
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
@@ -445,7 +445,9 @@ private struct JourneyGuideMap: UIViewRepresentable {
         context.coordinator.install(map)
         return map
     }
-    func updateUIView(_ map: MKMapView, context: Context) {}
+    func updateUIView(_ map: MKMapView, context: Context) {
+        context.coordinator.updateScope(map, scopeKey: scopeKey, trip: trip, markers: markers, routes: routes, dayNumbers: dayNumbers, hasBottomStrip: hasBottomStrip)
+    }
     static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) {
         coordinator.layoutTask?.cancel(); coordinator.layoutGeneration = UUID(); map.delegate = nil
     }
@@ -495,11 +497,12 @@ private struct JourneyGuideMap: UIViewRepresentable {
         var icon: String = "mappin"
     }
     @MainActor final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
-        let trip: Trip
-        let markers: [Marker]
-        let routes: [DisplayRoute]
-        let dayNumbers: [String: Int]
-        let hasBottomStrip: Bool
+        var currentScopeKey: String
+        var trip: Trip
+        var markers: [Marker]
+        var routes: [DisplayRoute]
+        var dayNumbers: [String: Int]
+        var hasBottomStrip: Bool
         let onSelect: (Marker) -> Void
         var cards: [(Card, UIView)] = []
         var cardHosts: [String: MKAnnotationView] = [:]
@@ -517,9 +520,30 @@ private struct JourneyGuideMap: UIViewRepresentable {
         var layoutTask: Task<Void, Never>?
         var layoutGeneration = UUID()
         var layoutErrorReported = false
-        init(trip: Trip, markers: [Marker], routes: [DisplayRoute], dayNumbers: [String: Int], hasBottomStrip: Bool, onSelect: @escaping (Marker) -> Void) {
+        init(scopeKey: String, trip: Trip, markers: [Marker], routes: [DisplayRoute], dayNumbers: [String: Int], hasBottomStrip: Bool, onSelect: @escaping (Marker) -> Void) {
+            self.currentScopeKey = scopeKey
             self.trip = trip; self.markers = markers; self.routes = routes; self.dayNumbers = dayNumbers; self.hasBottomStrip = hasBottomStrip
             self.onSelect = onSelect
+        }
+        func updateScope(_ map: MKMapView, scopeKey: String, trip: Trip, markers: [Marker], routes: [DisplayRoute], dayNumbers: [String: Int], hasBottomStrip: Bool) {
+            guard scopeKey != currentScopeKey else { return }
+            currentScopeKey = scopeKey
+            self.trip = trip; self.markers = markers; self.routes = routes; self.dayNumbers = dayNumbers; self.hasBottomStrip = hasBottomStrip
+            layoutTask?.cancel(); layoutGeneration = UUID()
+            map.removeAnnotations(map.annotations)
+            map.removeOverlays(map.overlays)
+            cards.removeAll(); cardHosts.removeAll(); leaderHosts.removeAll(); overlays.removeAll()
+            pinned.removeAll(); overview.removeAll(); overviewDistance = 0; anchors.removeAll(); leaderLayers.removeAll()
+            fit = .null
+            map.cameraZoomRange = MKMapView.CameraZoomRange()
+            install(map)
+            if !fit.isNull, map.bounds.width > 0 {
+                fitted = true
+                let bounds = fit.insetBy(dx: -max(fit.width * 0.1, 1500), dy: -max(fit.height * 0.1, 1500))
+                let animated = !UIAccessibility.isReduceMotionEnabled
+                map.setVisibleMapRect(bounds, edgePadding: UIEdgeInsets(top: 90, left: 55, bottom: 90, right: 55), animated: animated)
+                if !animated { layout(map) }
+            }
         }
         func install(_ map: MKMapView) {
             let days = trip.days.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
