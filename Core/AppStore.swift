@@ -383,6 +383,12 @@ struct DayEditorDraft: Identifiable {
         guard !points.isEmpty else { return }
         camera = CameraCommand(points: points, singlePointZoom: 15, bottomSheetFraction: bottomSheetFraction, animated: animated)
     }
+    func showTripOverviewOnMap(trip: Trip, animated: Bool = false) {
+        let ids = Set((trip.markerIds ?? []) + trip.days.flatMap { $0.markerIds + $0.chains.flatMap { $0 } })
+        let points = markers.filter { ids.contains($0.id) && $0.coordinates.isValid }.map(\.coordinates)
+        guard !points.isEmpty else { return }
+        camera = CameraCommand(points: points, singlePointZoom: 12, animated: animated)
+    }
     private func dayCameraPoints(_ day: TripDay) -> [Coordinate] {
         let ids = Set(day.markerIds + day.chains.flatMap { $0 })
         let members = markers.filter { ids.contains($0.id) && $0.coordinates.isValid }.map(\.coordinates)

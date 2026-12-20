@@ -16,9 +16,11 @@ struct HomeView: View {
     @State private var guideTrip: Trip?
     @State private var guideDayDetailActive = false
     @State private var guideRevealed = true
+    @State private var guideScopeDayID: String?
     @State private var guideHandoffToken = UUID()
     @State private var guideHandoffAnimating = false
     @State private var needsInitialDayFit = false
+    @State private var animateInitialDayFit = false
     @State private var initialDayPanelReady = false
     @State private var archivePath: [JourneyDestination] = []
     @State private var creatingTrip = false
@@ -59,17 +61,21 @@ struct HomeView: View {
                 guideTrip = trip
                 guideDayDetailActive = false
                 guideRevealed = true
+                guideScopeDayID = nil
                 guideHandoffToken = UUID()
                 guideHandoffAnimating = false
                 needsInitialDayFit = false
+                animateInitialDayFit = false
                 nativeJourneyPresented = false
                 mapEntered = true
             }) { trip, day in
                 guideTrip = nil
                 guideDayDetailActive = false
                 guideRevealed = false
+                guideScopeDayID = nil
                 guideHandoffToken = UUID()
                 guideHandoffAnimating = false
+                animateInitialDayFit = false
                 initialDayPanelReady = false
                 visibleDayPanelHeight = 0
                 store.select(trip: trip, day: day, focus: day == nil)
@@ -89,7 +95,7 @@ struct HomeView: View {
                         mapWorkspace.toolbar(.hidden, for: .navigationBar)
                     }
                     if let trip = guideTrip {
-                        JourneyGuideView(store: store, trip: trip, markers: store.markers, dismissesOnSelectDay: false) { day in
+                        JourneyGuideView(store: store, trip: trip, markers: store.markers, dismissesOnSelectDay: false, onScopeChange: { guideScopeDayID = $0 }) { day in
                             let token = UUID()
                             guideHandoffToken = token
                             initialDayPanelReady = false
@@ -97,8 +103,15 @@ struct HomeView: View {
                             store.select(trip: trip, day: day, focus: false)
                             sheetDetent = .half
                             store.beginDayMapBrowsing(focus: false)
-                            store.showWholeDayOnMap(animated: false, bottomSheetFraction: horizontalSizeClass == .regular ? nil : 0.5)
+                            // Pre-position the live map to match the guide's current viewport without animation,
+                            // then smoothly fly into the target day once the guide overlay fades out.
+                            if guideScopeDayID == nil {
+                                store.showTripOverviewOnMap(trip: trip, animated: false)
+                            } else {
+                                store.showWholeDayOnMap(animated: false, bottomSheetFraction: nil)
+                            }
                             needsInitialDayFit = true
+                            animateInitialDayFit = true
                             guideHandoffAnimating = true
                             guideDayDetailActive = true
                             nativeJourneyPresented = true
@@ -107,6 +120,11 @@ struct HomeView: View {
                                 guard guideHandoffToken == token else { return }
                                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
                                     guideRevealed = false
+                                }
+                                if needsInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
+                                    needsInitialDayFit = false
+                                    animateInitialDayFit = false
+                                    store.showWholeDayOnMap(animated: !reduceMotion)
                                 }
                                 try? await Task.sleep(for: .milliseconds(260))
                                 guard guideHandoffToken == token else { return }
@@ -127,9 +145,11 @@ struct HomeView: View {
             guideTrip = nil
             guideDayDetailActive = false
             guideRevealed = true
+            guideScopeDayID = nil
             guideHandoffToken = UUID()
             guideHandoffAnimating = false
             needsInitialDayFit = false
+            animateInitialDayFit = false
             store.selectedMarker = nil
             setMarkerConfirmationHeight(nil)
             restoreJourneyAfterMarker()
@@ -473,7 +493,7 @@ struct HomeView: View {
                     if proxy.size.width > 0, proxy.size.height > 0 { store.mapViewportInsets = cameraInsets }
                     mapBottomSafeArea = proxy.safeAreaInsets.bottom
                     journeyAvailableHeight = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
-                    if layout.usesSidebar, needsInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
+                    if layout.usesSidebar, needsInitialDayFit, !animateInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
                         needsInitialDayFit = false
                         store.showWholeDayOnMap(animated: false)
                     }
@@ -494,8 +514,10 @@ struct HomeView: View {
                     let insetsChanged = store.mapViewportInsets != cameraInsets
                     if insetsChanged { store.mapViewportInsets = cameraInsets }
                     if needsInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
+                        let shouldAnimate = animateInitialDayFit && !reduceMotion
                         needsInitialDayFit = false
-                        store.showWholeDayOnMap(animated: false)
+                        animateInitialDayFit = false
+                        store.showWholeDayOnMap(animated: shouldAnimate)
                     }
                 }
                 .onChange(of: store.dayID) { _, id in
