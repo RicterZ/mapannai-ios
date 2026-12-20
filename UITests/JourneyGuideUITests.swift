@@ -89,6 +89,10 @@ final class JourneyGuideUITests: XCTestCase {
         let mapButton = app.buttons["map-day-map"].firstMatch
         XCTAssertTrue(mapButton.waitForExistence(timeout: 8))
         XCTAssertTrue(mapButton.isHittable)
+        let panel = app.otherElements["edge-attached-panel"].firstMatch
+        if panel.exists {
+            XCTAssertLessThan(panel.frame.height, app.frame.height * 0.65, "Entering from guide should open day detail at half height")
+        }
         mapButton.tap()
 
         let expandButton = app.buttons["day-map-expand"].firstMatch
@@ -96,6 +100,19 @@ final class JourneyGuideUITests: XCTestCase {
         expandButton.tap()
 
         XCTAssertTrue(mapButton.waitForExistence(timeout: 8))
+
+        // Returning from day detail entered via guide must return to guide (preserving D2 selection).
+        let backButton = app.buttons["day-map-back"].firstMatch
+        XCTAssertTrue(backButton.waitForExistence(timeout: 5))
+        backButton.tap()
+
+        XCTAssertTrue(openDayDetail.waitForExistence(timeout: 8))
+        XCTAssertTrue(day2Filter.isSelected)
+
+        let closeGuide = app.buttons["guide-close"].firstMatch
+        XCTAssertTrue(closeGuide.waitForExistence(timeout: 5))
+        closeGuide.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 8))
     }
 
     @MainActor func testIPadGuideOpensAfterSwitchingTrips() throws {

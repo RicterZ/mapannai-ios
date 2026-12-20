@@ -8,6 +8,7 @@ struct JourneyGuideView: View {
     let markers: [Marker]
     var initialDayID: String? = nil
     var dismissesOnSelectDay = true
+    var onScopeChange: ((String?) -> Void)? = nil
     var onSelectDay: ((TripDay) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -17,12 +18,13 @@ struct JourneyGuideView: View {
     @State private var selectedDayID: String?
     @State private var error: String?
     @State private var selectedMarker: Marker?
-    init(store: AppStore, trip: Trip, markers: [Marker], initialDayID: String? = nil, dismissesOnSelectDay: Bool = true, onSelectDay: ((TripDay) -> Void)? = nil) {
+    init(store: AppStore, trip: Trip, markers: [Marker], initialDayID: String? = nil, dismissesOnSelectDay: Bool = true, onScopeChange: ((String?) -> Void)? = nil, onSelectDay: ((TripDay) -> Void)? = nil) {
         self.store = store
         self.trip = trip
         self.markers = markers
         self.initialDayID = initialDayID
         self.dismissesOnSelectDay = dismissesOnSelectDay
+        self.onScopeChange = onScopeChange
         self.onSelectDay = onSelectDay
         _selectedDayID = State(initialValue: initialDayID)
     }
@@ -39,7 +41,7 @@ struct JourneyGuideView: View {
         return (0, first)
     }
     private var showsBottomControls: Bool {
-        days.count > 1 || (onSelectDay != nil && !days.isEmpty)
+        !days.isEmpty
     }
     private var scopeTrip: Trip {
         var copy = trip
@@ -116,6 +118,9 @@ struct JourneyGuideView: View {
                         }
                     })
             }
+            .onChange(of: selectedDayID) { _, id in
+                onScopeChange?(id)
+            }
             .task {
                 do {
                     let result = try await store.guideRoutes(trip: trip, markers: markers)
@@ -135,7 +140,7 @@ struct JourneyGuideView: View {
     @ViewBuilder
     private var bottomControls: some View {
         HStack(alignment: .center, spacing: 10) {
-            if days.count > 1 {
+            if !days.isEmpty {
                 bottomDayStrip
             }
             if let onSelectDay, let target = targetDayForDetail {
@@ -167,7 +172,7 @@ struct JourneyGuideView: View {
     private var bottomDayStrip: some View {
         let hasDetailAction = onSelectDay != nil && !days.isEmpty
         let overflows = days.count > (hasDetailAction ? 3 : 4)
-        let maxStripWidth: CGFloat = hasDetailAction ? 252 : 290
+        let stripWidth: CGFloat = hasDetailAction ? 252 : 290
         ScrollView(.horizontal) {
             HStack(alignment: .center, spacing: 2) {
                 guideFilterChip(
@@ -197,14 +202,14 @@ struct JourneyGuideView: View {
             }
             .padding(.leading, 4)
             .padding(.trailing, overflows ? 22 : 4)
-            .frame(height: 50, alignment: .center)
+            .frame(minWidth: stripWidth, minHeight: 50, maxHeight: 50, alignment: .leading)
             .background(ScrollViewZeroInset())
         }
         .contentMargins(0, for: .scrollContent)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .scrollDisabled(!overflows)
-        .frame(width: overflows ? maxStripWidth : nil, height: 50, alignment: .center)
+        .frame(width: stripWidth, height: 50, alignment: .leading)
         .mask {
             if overflows {
                 HStack(spacing: 0) {
@@ -216,7 +221,6 @@ struct JourneyGuideView: View {
                 Color.black
             }
         }
-        .fixedSize(horizontal: !overflows, vertical: false)
         .clipShape(Capsule())
         .modifier(GuideGlassSurface(shape: Capsule()))
         .accessibilityIdentifier("guide-day-filter-strip")

@@ -14,6 +14,8 @@ struct HomeView: View {
     @State private var noteComposerPreview = false
     @State private var mapEntered = ProcessInfo.processInfo.arguments.contains("--demo") && !ProcessInfo.processInfo.arguments.contains("--archive-preview")
     @State private var guideTrip: Trip?
+    @State private var returnToGuideTrip: Trip?
+    @State private var guideSelectedDayID: String?
     @State private var guideHandoffAnimating = false
     @State private var initialDayPanelReady = false
     @State private var archivePath: [JourneyDestination] = []
@@ -53,11 +55,15 @@ struct HomeView: View {
         NavigationStack(path: $archivePath) {
             JourneyArchiveView(store: store, planner: aiPlanner, path: $archivePath, mapVisible: mapEntered, onOpenSettings: { showSettings = true }, onOpenGuide: { trip in
                 guideTrip = trip
+                returnToGuideTrip = nil
+                guideSelectedDayID = nil
                 guideHandoffAnimating = false
                 nativeJourneyPresented = false
                 mapEntered = true
             }) { trip, day in
                 guideTrip = nil
+                returnToGuideTrip = nil
+                guideSelectedDayID = nil
                 guideHandoffAnimating = false
                 initialDayPanelReady = false
                 visibleDayPanelHeight = 0
@@ -74,11 +80,12 @@ struct HomeView: View {
                         mapWorkspace.toolbar(.hidden, for: .navigationBar)
                     }
                     if let trip = guideTrip {
-                        JourneyGuideView(store: store, trip: trip, markers: store.markers, dismissesOnSelectDay: false) { day in
+                        JourneyGuideView(store: store, trip: trip, markers: store.markers, initialDayID: guideSelectedDayID, dismissesOnSelectDay: false, onScopeChange: { guideSelectedDayID = $0 }) { day in
+                            returnToGuideTrip = trip
                             initialDayPanelReady = false
                             visibleDayPanelHeight = 0
                             store.select(trip: trip, day: day)
-                            sheetDetent = .full
+                            sheetDetent = .half
                             store.beginDayMapBrowsing()
                             guideHandoffAnimating = true
                             nativeJourneyPresented = true
@@ -101,6 +108,8 @@ struct HomeView: View {
             guard !entered else { return }
             // A dismissed map must not retain a detail selection for the next day entry.
             guideTrip = nil
+            returnToGuideTrip = nil
+            guideSelectedDayID = nil
             guideHandoffAnimating = false
             store.selectedMarker = nil
             setMarkerConfirmationHeight(nil)
@@ -229,7 +238,7 @@ struct HomeView: View {
                                 .zIndex(dayDetailProgress > 0.5 ? 1 : 0)
                                 .accessibilityIdentifier("phone-itinerary-panel")
                             }
-                            DayMapJourneyView(store: store, showsGrabber: false, onExpand: { setJourneyDetent(.half) }) { store.endDayMapBrowsing(); mapEntered = false }
+                            DayMapJourneyView(store: store, showsGrabber: false, onExpand: { setJourneyDetent(.half) }) { exitDayMapWorkspace() }
                                 .opacity(1 - dayDetailProgress)
                                 .allowsHitTesting(dayDetailProgress < 0.5)
                                 .accessibilityHidden(dayDetailProgress > 0.5)
@@ -392,6 +401,27 @@ struct HomeView: View {
         if visibleDayPanelHeight == 0 { return sheetDetent == .compact ? 0 : 1 }
         return min(1, max(0, (Double(visibleDayPanelHeight) - DayMapPresentation.contentHeight - 20) / 100))
     }
+    private func exitDayMapWorkspace() {
+        if let trip = returnToGuideTrip {
+            store.selectedMarker = nil
+            setMarkerConfirmationHeight(nil)
+            store.endDayMapBrowsing()
+            guideHandoffAnimating = true
+            nativeJourneyPresented = false
+            returnToGuideTrip = nil
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                guideTrip = trip
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(320))
+                guideHandoffAnimating = false
+            }
+        } else {
+            store.endDayMapBrowsing()
+            mapEntered = false
+        }
+    }
+
     private func setJourneyDetent(_ detent: ItineraryDetent) {
         withAnimation(AppMotion.presentation(reduceMotion: reduceMotion)) { sheetDetent = detent }
     }
@@ -617,7 +647,7 @@ struct HomeView: View {
                     }
                 case nil:
                     store.select(trip: nil, focus: false)
-                    mapEntered = false
+                    exitDayMapWorkspace()
                 }
             }
     }
@@ -675,7 +705,7 @@ struct HomeView: View {
         if let trip = page.trip, let day = page.day {
             DayDetailPage(store: store, trip: trip, day: day, showsNavigation: sidebar, sidebarNavigation: sidebar,
                 onClose: {
-                    mapEntered = false
+                    exitDayMapWorkspace()
                 }, onMap: {
                     if sidebar { return }
                     else {
@@ -764,9 +794,9 @@ struct HomeView: View {
             if store.dayMapBrowsing && !store.placeSearchPresented && store.selectedMarker == nil {
                 HStack {
                     Button {
-                        mapEntered = false
+                        exitDayMapWorkspace()
                     } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .accessibilityLabel("返回旅途详情")
+                        .accessibilityLabel(returnToGuideTrip != nil ? "返回全程导览" : "返回旅途详情")
                         .accessibilityIdentifier("day-map-back")
                     Spacer()
                 }.font(.system(size: 19, weight: .regular)).foregroundStyle(.primary).buttonStyle(.plain)
