@@ -75,6 +75,7 @@ struct DayMapDateStrip: View {
     var identifierPrefix = "day-map-date-"
     var compact = false
     @ObservedObject var pagingProgress = DayPagingProgress()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dateFrames: [Int: CGRect] = [:]
     private static let weekdayFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -88,11 +89,22 @@ struct DayMapDateStrip: View {
         return formatter
     }()
     var body: some View {
+        let sortedDays = trip.days.sorted { $0.date < $1.date }
+        let selectedIndex = sortedDays.firstIndex { $0.id == day.id } ?? 0
+        let activePosition = pagingProgress.position ?? Double(selectedIndex)
+        let nearestIndex = sortedDays.isEmpty ? 0 : min(max(0, Int(activePosition.rounded())), sortedDays.count - 1)
+        let framesReady = !sortedDays.isEmpty && sortedDays.indices.allSatisfy { dateFrames[$0] != nil }
+        let centers = framesReady ? sortedDays.indices.compactMap { dateFrames[$0].map { Double($0.midX) } } : []
+        let widths = framesReady ? sortedDays.indices.compactMap { dateFrames[$0].map { Double($0.width) } } : []
+        let indicatorCenter = DayDateIndicator.center(position: activePosition, centers: centers)
+        let indicatorWidth = DayDateIndicator.center(position: activePosition, centers: widths)
+
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: compact ? 6 : 6) {
-                    ForEach(Array(trip.days.sorted { $0.date < $1.date }.enumerated()), id: \.element.id) { index, date in
+                    ForEach(Array(sortedDays.enumerated()), id: \.element.id) { index, date in
                         let selected = date.id == day.id
+                        let highlighted = framesReady ? abs(activePosition - Double(index)) < 0.5 : selected
                         let parsed = Date.fromDay(date.date)
                         let tint = Theme.color(date.colorIndex ?? index)
                         let hasPlaces = !date.markerIds.isEmpty || !date.chains.isEmpty
@@ -104,35 +116,35 @@ struct DayMapDateStrip: View {
                             Group {
                                 if compact {
                                     HStack(spacing: 5) {
-                                        if selected || hasPlaces {
+                                        if highlighted || hasPlaces {
                                             Circle()
-                                                .fill(selected ? tint : tint.opacity(0.85))
+                                                .fill(highlighted ? tint : tint.opacity(0.85))
                                                 .frame(width: 5, height: 5)
                                         }
                                         Text("D\(index + 1) · \(Self.dayNumberFormatter.string(from: parsed))")
-                                            .font(.caption.weight(selected ? .semibold : .medium).monospacedDigit())
+                                            .font(.caption.weight(highlighted ? .semibold : .medium).monospacedDigit())
                                     }
-                                    .foregroundStyle(selected ? Color(uiColor: .systemBackground) : Color(uiColor: .secondaryLabel))
+                                    .foregroundStyle(highlighted ? Color(uiColor: .systemBackground) : Color(uiColor: .secondaryLabel))
                                     .padding(.horizontal, 11)
                                     .frame(height: 28)
-                                    .background(selected ? Color(uiColor: .label) : Color.clear, in: Capsule())
+                                    .background(!framesReady && selected ? Color(uiColor: .label) : Color.clear, in: Capsule())
                                     .frame(height: 36)
                                 } else {
                                     VStack(spacing: 2) {
                                         Text(Self.weekdayFormatter.string(from: parsed))
                                             .font(.system(size: 10, weight: .medium))
-                                            .foregroundStyle(selected ? Color(uiColor: .systemBackground).opacity(0.68) : Color(uiColor: .secondaryLabel))
+                                            .foregroundStyle(highlighted ? Color(uiColor: .systemBackground).opacity(0.68) : Color(uiColor: .secondaryLabel))
                                         Text(Self.dayNumberFormatter.string(from: parsed))
                                             .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                                            .foregroundStyle(selected ? Color(uiColor: .systemBackground) : Color(uiColor: .label))
+                                            .foregroundStyle(highlighted ? Color(uiColor: .systemBackground) : Color(uiColor: .label))
                                         Circle()
-                                            .fill(selected ? tint : (hasPlaces ? tint.opacity(0.85) : Color.clear))
+                                            .fill(highlighted ? tint : (hasPlaces ? tint.opacity(0.85) : Color.clear))
                                             .frame(width: 4.5, height: 4.5)
                                             .padding(.top, 1)
                                     }
                                     .frame(width: 44, height: 54)
                                     .background {
-                                        if selected {
+                                        if !framesReady && selected {
                                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                                 .fill(Color(uiColor: .label))
                                                 .shadow(color: Color.black.opacity(0.14), radius: 5, x: 0, y: 2)
@@ -140,6 +152,7 @@ struct DayMapDateStrip: View {
                                     }
                                 }
                             }
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: highlighted)
                             .contentShape(Rectangle())
                             .background(GeometryReader { geometry in
                                 Color.clear.preference(key: DayDateFrames.self,
@@ -151,12 +164,40 @@ struct DayMapDateStrip: View {
                 }
                 .padding(.horizontal, compact ? 0 : 4)
                 .padding(.vertical, compact ? 0 : 9)
+                .background(alignment: .topLeading) {
+                    if let center = indicatorCenter {
+                        if compact, let width = indicatorWidth {
+                            Capsule()
+                                .fill(Color(uiColor: .label))
+                                .frame(width: width, height: 28)
+                                .offset(x: center - width / 2, y: 4)
+                                .animation(pagingProgress.position == nil && !reduceMotion ? .spring(response: 0.28, dampingFraction: 0.86) : nil, value: selectedIndex)
+                        } else if !compact {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color(uiColor: .label))
+                                .shadow(color: Color.black.opacity(0.14), radius: 5, x: 0, y: 2)
+                                .frame(width: 44, height: 54)
+                                .offset(x: center - 22, y: 9)
+                                .animation(pagingProgress.position == nil && !reduceMotion ? .spring(response: 0.28, dampingFraction: 0.86) : nil, value: selectedIndex)
+                        }
+                    }
+                }
                 .coordinateSpace(name: identifierPrefix)
                 .onPreferenceChange(DayDateFrames.self) { dateFrames = $0 }
             }
             .scrollIndicators(.hidden)
                 .onAppear { proxy.scrollTo(day.id, anchor: .center) }
-                .onChange(of: day.id) { _, id in proxy.scrollTo(id, anchor: .center) }
+                .onChange(of: day.id) { _, id in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
+                .onChange(of: nearestIndex) { _, target in
+                    guard sortedDays.indices.contains(target) else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        proxy.scrollTo(sortedDays[target].id, anchor: .center)
+                    }
+                }
         }.frame(height: compact ? 36 : 72).buttonStyle(.plain)
     }
 }
