@@ -304,25 +304,6 @@ struct DayMapJourneyView: View {
         .accessibilityLabel("切换日期，当前第\(dayIndex + 1)天")
     }
 
-    private var expandIconButton: some View {
-        Button(action: onExpand) {
-            HStack(spacing: 4) {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("行程")
-                    .font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(Color(uiColor: .label))
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("展开全天行程")
-        .accessibilityIdentifier("day-map-expand")
-    }
-
     private var stopStepperPill: some View {
         HStack(spacing: 0) {
             Button {
@@ -365,7 +346,6 @@ struct DayMapJourneyView: View {
             HStack {
                 dayPickerMenu(trip: trip, day: day, sortedDays: sortedDays, dayIndex: dayIndex, routeTint: routeTint, stationText: nil)
                 Spacer(minLength: 8)
-                expandIconButton
             }
             Text("这一天还没有地点")
                 .font(.subheadline)
@@ -380,7 +360,6 @@ struct DayMapJourneyView: View {
                 dayPickerMenu(trip: trip, day: day, sortedDays: sortedDays, dayIndex: dayIndex,
                               routeTint: routeTint, stationText: "\(stops.count) 个地点")
                 Spacer(minLength: 8)
-                expandIconButton
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
@@ -480,7 +459,6 @@ struct DayMapJourneyView: View {
                 if stops.count > 1 {
                     stopStepperPill
                 }
-                expandIconButton
             }
             .padding(.bottom, 6)
 
