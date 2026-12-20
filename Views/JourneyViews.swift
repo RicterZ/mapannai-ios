@@ -1527,6 +1527,12 @@ struct JourneyArchiveView: View {
                     .allowsHitTesting(openedID == nil)
                 }
                 if !awaitingInitialCache && !showingInitialSkeleton {
+                    let topIDs = Set(JourneyArchiveOrdering.topTrips(store.trips, today: Date.now.dayString).map(\.id))
+                    let followsRecallStack = independent.isEmpty && trips.contains { !topIDs.contains($0.id) }
+                    let liftCompensation = followsRecallStack
+                        ? ArchiveStorage.packingReserve(viewportHeight: height,
+                            enabled: !typeSize.isAccessibilitySize && !reduceMotion)
+                        : 0
                     VStack(spacing: 0) {
                         if !trips.isEmpty || !independent.isEmpty {
                             Capsule().fill(Color(uiColor: .tertiaryLabel))
@@ -1544,7 +1550,7 @@ struct JourneyArchiveView: View {
                             .opacity(detailVisible ? 0 : 1)
                             .allowsHitTesting(openedID == nil)
                     }
-                    .padding(.top, (!trips.isEmpty || !independent.isEmpty) ? -24 : 4)
+                    .padding(.top, (!trips.isEmpty || !independent.isEmpty) ? -(24 + liftCompensation) : 4)
                 }
                 Color.clear.frame(height: trips.isEmpty ? 20 : 80).accessibilityHidden(true)
             }.background(ArchiveKeyboardDismissal())
