@@ -198,7 +198,7 @@ struct AppleMapRenderer: UIViewRepresentable {
                 let height = width * max(1, map.bounds.height - padding.top - padding.bottom) / max(1, map.bounds.width - padding.left - padding.right)
                 rect = MKMapRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
             }
-            map.setVisibleMapRect(rect, edgePadding: padding, animated: !UIAccessibility.isReduceMotionEnabled)
+            map.setVisibleMapRect(rect, edgePadding: padding, animated: command.animated && !UIAccessibility.isReduceMotionEnabled)
         }
         static func internalCoordinate(_ coordinate: CLLocationCoordinate2D) -> Coordinate {
             Coordinates.wgs(Coordinate(latitude: coordinate.latitude, longitude: coordinate.longitude))

@@ -184,12 +184,12 @@ struct GoogleMapRenderer: UIViewRepresentable {
             }
             if command.points.count == 1 {
                 let camera = GMSCameraPosition(target: Self.coordinate(first), zoom: command.revealDraft ? map.camera.zoom : Float(command.singlePointZoom))
-                if UIAccessibility.isReduceMotionEnabled { map.camera = camera } else { map.animate(to: camera) }
+                if !command.animated || UIAccessibility.isReduceMotionEnabled { map.camera = camera } else { map.animate(to: camera) }
             } else {
                 var bounds = GMSCoordinateBounds(coordinate: Self.coordinate(first), coordinate: Self.coordinate(first))
                 for point in command.points.dropFirst() { bounds = bounds.includingCoordinate(Self.coordinate(point)) }
                 let update = GMSCameraUpdate.fit(bounds, withPadding: 20)
-                if UIAccessibility.isReduceMotionEnabled { map.moveCamera(update) } else { map.animate(with: update) }
+                if !command.animated || UIAccessibility.isReduceMotionEnabled { map.moveCamera(update) } else { map.animate(with: update) }
             }
         }
         func locate(_ map: GMSMapView) {

@@ -376,12 +376,12 @@ struct DayEditorDraft: Identifiable {
             previous: displayRoutes, preserve: true)
         return try await processor.restoringCachedGeometry(segments, cache: cache, provider: provider, server: server).map(\.display)
     }
-    func showWholeDayOnMap() {
+    func showWholeDayOnMap(animated: Bool = true, bottomSheetFraction: Double? = nil) {
         guard dayMapBrowsing, let day else { return }
         dayMapCameraFollowing = true
         let points = dayCameraPoints(day)
         guard !points.isEmpty else { return }
-        camera = CameraCommand(points: points, singlePointZoom: 15)
+        camera = CameraCommand(points: points, singlePointZoom: 15, bottomSheetFraction: bottomSheetFraction, animated: animated)
     }
     private func dayCameraPoints(_ day: TripDay) -> [Coordinate] {
         let ids = Set(day.markerIds + day.chains.flatMap { $0 })
@@ -1986,6 +1986,7 @@ struct CameraCommand: Identifiable {
     var revealDraft = false
     var bottomSheetFraction: Double? = nil
     var bottomSheetHeight: Double? = nil
+    var animated: Bool = true
     func viewportInsets(base: MapViewportInsets, height: Double, width: Double = 0, bottomSafeArea: Double,
                         bottomSheet: Bool) -> MapViewportInsets {
         var insets = base

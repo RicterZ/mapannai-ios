@@ -14,8 +14,9 @@ struct HomeView: View {
     @State private var noteComposerPreview = false
     @State private var mapEntered = ProcessInfo.processInfo.arguments.contains("--demo") && !ProcessInfo.processInfo.arguments.contains("--archive-preview")
     @State private var guideTrip: Trip?
-    @State private var returnToGuideTrip: Trip?
-    @State private var guideSelectedDayID: String?
+    @State private var guideDayDetailActive = false
+    @State private var guideRevealed = true
+    @State private var guideHandoffToken = UUID()
     @State private var guideHandoffAnimating = false
     @State private var needsInitialDayFit = false
     @State private var initialDayPanelReady = false
@@ -56,22 +57,26 @@ struct HomeView: View {
         NavigationStack(path: $archivePath) {
             JourneyArchiveView(store: store, planner: aiPlanner, path: $archivePath, mapVisible: mapEntered, onOpenSettings: { showSettings = true }, onOpenGuide: { trip in
                 guideTrip = trip
-                returnToGuideTrip = nil
-                guideSelectedDayID = nil
+                guideDayDetailActive = false
+                guideRevealed = true
+                guideHandoffToken = UUID()
                 guideHandoffAnimating = false
+                needsInitialDayFit = false
                 nativeJourneyPresented = false
                 mapEntered = true
             }) { trip, day in
                 guideTrip = nil
-                returnToGuideTrip = nil
-                guideSelectedDayID = nil
+                guideDayDetailActive = false
+                guideRevealed = false
+                guideHandoffToken = UUID()
                 guideHandoffAnimating = false
                 initialDayPanelReady = false
                 visibleDayPanelHeight = 0
-                store.select(trip: trip, day: day)
+                store.select(trip: trip, day: day, focus: day == nil)
                 setJourneyDetent(day == nil ? .compact : .half)
                 if day != nil {
-                    store.beginDayMapBrowsing()
+                    store.beginDayMapBrowsing(focus: false)
+                    store.showWholeDayOnMap(animated: false, bottomSheetFraction: horizontalSizeClass == .regular ? nil : 0.5)
                     needsInitialDayFit = true
                 }
                 nativeJourneyPresented = true
@@ -80,41 +85,49 @@ struct HomeView: View {
             .sheet(isPresented: $showSettings) { SettingsView(settings: settings, store: store, aiPlanner: aiPlanner) }
             .fullScreenCover(isPresented: $mapEntered) {
                 ZStack {
-                    if guideTrip == nil || guideHandoffAnimating {
+                    if guideTrip == nil || guideDayDetailActive {
                         mapWorkspace.toolbar(.hidden, for: .navigationBar)
                     }
                     if let trip = guideTrip {
-                        JourneyGuideView(store: store, trip: trip, markers: store.markers, initialDayID: guideSelectedDayID, dismissesOnSelectDay: false, onScopeChange: { guideSelectedDayID = $0 }) { day in
-                            returnToGuideTrip = trip
+                        JourneyGuideView(store: store, trip: trip, markers: store.markers, dismissesOnSelectDay: false) { day in
+                            let token = UUID()
+                            guideHandoffToken = token
                             initialDayPanelReady = false
                             visibleDayPanelHeight = 0
-                            store.select(trip: trip, day: day)
+                            store.select(trip: trip, day: day, focus: false)
                             sheetDetent = .half
-                            store.beginDayMapBrowsing()
+                            store.beginDayMapBrowsing(focus: false)
+                            store.showWholeDayOnMap(animated: false, bottomSheetFraction: horizontalSizeClass == .regular ? nil : 0.5)
                             needsInitialDayFit = true
                             guideHandoffAnimating = true
+                            guideDayDetailActive = true
                             nativeJourneyPresented = true
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
-                                guideTrip = nil
-                            }
                             Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(320))
+                                try? await Task.sleep(for: .milliseconds(reduceMotion ? 30 : 120))
+                                guard guideHandoffToken == token else { return }
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                                    guideRevealed = false
+                                }
+                                try? await Task.sleep(for: .milliseconds(260))
+                                guard guideHandoffToken == token else { return }
                                 guideHandoffAnimating = false
                             }
                         }
-                        .transition(.opacity)
+                        .opacity(guideRevealed ? 1 : 0)
+                        .allowsHitTesting(guideRevealed)
+                        .accessibilityHidden(!guideRevealed)
                         .zIndex(2)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: guideTrip?.id)
             }
         }.tint(Color(uiColor: .label))
         .onChange(of: mapEntered) { _, entered in
             guard !entered else { return }
             // A dismissed map must not retain a detail selection for the next day entry.
             guideTrip = nil
-            returnToGuideTrip = nil
-            guideSelectedDayID = nil
+            guideDayDetailActive = false
+            guideRevealed = true
+            guideHandoffToken = UUID()
             guideHandoffAnimating = false
             needsInitialDayFit = false
             store.selectedMarker = nil
@@ -311,7 +324,7 @@ struct HomeView: View {
                 .onAppear {
                     nativeJourneyPresented = true
                     if store.tripPlacesPreview { store.select(trip: store.trips.first, focus: false) }
-                    if store.dayMapBrowsing { store.showWholeDayOnMap() }
+                    if store.dayMapBrowsing && !needsInitialDayFit { store.showWholeDayOnMap(animated: false) }
                 }
                 .task {
                     guard !store.demo else { return }
@@ -408,18 +421,22 @@ struct HomeView: View {
         return min(1, max(0, (Double(visibleDayPanelHeight) - DayMapPresentation.contentHeight - 20) / 100))
     }
     private func exitDayMapWorkspace() {
-        if let trip = returnToGuideTrip {
+        if guideTrip != nil {
+            let token = UUID()
+            guideHandoffToken = token
             store.selectedMarker = nil
             setMarkerConfirmationHeight(nil)
             store.endDayMapBrowsing()
+            needsInitialDayFit = false
             guideHandoffAnimating = true
             nativeJourneyPresented = false
-            returnToGuideTrip = nil
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
-                guideTrip = trip
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                guideRevealed = true
             }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(320))
+                guard guideHandoffToken == token else { return }
+                guideDayDetailActive = false
                 guideHandoffAnimating = false
             }
         } else {
@@ -451,7 +468,7 @@ struct HomeView: View {
                     journeyAvailableHeight = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
                     if layout.usesSidebar, needsInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
                         needsInitialDayFit = false
-                        store.showWholeDayOnMap()
+                        store.showWholeDayOnMap(animated: false)
                     }
                 }
                 .onChange(of: proxy.size) { _, size in
@@ -471,7 +488,7 @@ struct HomeView: View {
                     if insetsChanged { store.mapViewportInsets = cameraInsets }
                     if needsInitialDayFit, store.dayMapBrowsing, store.dayMapCameraFollowing {
                         needsInitialDayFit = false
-                        store.showWholeDayOnMap()
+                        store.showWholeDayOnMap(animated: false)
                     }
                 }
                 .onChange(of: store.dayID) { _, id in
@@ -812,7 +829,7 @@ struct HomeView: View {
                     Button {
                         exitDayMapWorkspace()
                     } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .accessibilityLabel(returnToGuideTrip != nil ? "返回全程导览" : "返回旅途详情")
+                        .accessibilityLabel(guideTrip != nil ? "返回全程导览" : "返回旅途详情")
                         .accessibilityIdentifier("day-map-back")
                     Spacer()
                 }.font(.system(size: 19, weight: .regular)).foregroundStyle(.primary).buttonStyle(.plain)
