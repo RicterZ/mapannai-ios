@@ -249,8 +249,6 @@ struct HomeView: View {
                             if let trip = store.trip, let day = store.day {
                               GeometryReader { panelGeometry in
                                 let halfHeight = (geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom) * 0.5
-                                // Include the bottom safe area: an ignoresSafeArea extension past a frozen frame
-                                // shrinks while the panel moves and resizes the paged TabView.
                                 let detailHeight = max(panelGeometry.size.height + panelGeometry.safeAreaInsets.bottom, halfHeight - 14)
                                 NavigationStack {
                                     DayDetailPage(store: store, trip: trip, day: day, showsNavigation: false,
@@ -271,6 +269,7 @@ struct HomeView: View {
                                 }
                                 .fullScreenCover(item: $editingTrip) { TripEditorView(store: store, trip: $0) }
                               }
+                                .ignoresSafeArea(.container, edges: .bottom)
                                 .opacity(dayDetailProgress)
                                 .allowsHitTesting(dayDetailProgress > 0.5)
                                 .accessibilityHidden(dayDetailProgress < 0.5)

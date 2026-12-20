@@ -97,11 +97,11 @@ struct DayDetailPage: View {
                     VStack(spacing: 0) {
                         DayContentsView(store: store, day: date, cachedDistances: cachedDistances, showsDaySummary: true, showsEditingAction: false, showsEditingDone: false, editingPlaces: $editingPlaces)
                             .listStyle(.plain).scrollContentBackground(.hidden)
-                            .contentMargins(.bottom, 36, for: .scrollContent)
+                            .contentMargins(.bottom, 44, for: .scrollContent)
                             .background(Color(uiColor: .systemBackground))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea(.container, edges: .bottom)
+                    .ignoresSafeArea(.all, edges: .bottom)
                     .clipped()
                     .accessibilityIdentifier("day-detail-page-" + date.id)
                     .accessibilityHidden(date.id != day.id)
@@ -109,19 +109,18 @@ struct DayDetailPage: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(.all, edges: .bottom)
             .overlay(alignment: .bottom) {
                 LinearGradient(
-                    colors: [
-                        Color(uiColor: .systemBackground).opacity(0),
-                        Color(uiColor: .systemBackground).opacity(0.82),
-                        Color(uiColor: .systemBackground)
+                    stops: [
+                        .init(color: Color(uiColor: .systemBackground).opacity(0), location: 0),
+                        .init(color: Color(uiColor: .systemBackground).opacity(0.75), location: 0.55),
+                        .init(color: Color(uiColor: .systemBackground), location: 1)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 36)
-                .ignoresSafeArea(edges: .bottom)
+                .frame(height: 44)
                 .allowsHitTesting(false)
             }
             .sheet(item: $newChainRequest) { ChainEditorView(store: store, request: $0) }
@@ -175,7 +174,8 @@ struct DayDetailPage: View {
                     }
                 }
             }
-            .background(Color(uiColor: .systemBackground))
+            .ignoresSafeArea(.container, edges: .bottom)
+            .background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom))
             .navigationTitle("第\((trip.days.sorted { $0.date < $1.date }.firstIndex { $0.id == day.id } ?? 0) + 1)天")
             .navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden()
             .toolbar(showsNavigation ? .visible : .hidden, for: .navigationBar)
