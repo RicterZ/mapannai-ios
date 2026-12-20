@@ -458,6 +458,13 @@ struct HomeView: View {
                 var insets = layout.insets
                 if layout.usesSidebar && store.selectedMarker != nil && !store.placeSearchPresented {
                     insets.right = layout.sidebarWidth + 24
+                } else if !layout.usesSidebar && store.dayMapBrowsing && !store.placeSearchPresented {
+                    let fullHeight = Double(proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
+                    let panelHeight: Double = visibleDayPanelHeight > 0
+                        ? Double(visibleDayPanelHeight)
+                        : (sheetDetent == .compact ? DayMapPresentation.contentHeight + max(0, Double(proxy.safeAreaInsets.bottom) - 16) : fullHeight * 0.5)
+                    insets.top = max(insets.top, Double(proxy.safeAreaInsets.top) + 48)
+                    insets.bottom = min(panelHeight, fullHeight * 0.5) + 25
                 }
                 return insets
             }()
