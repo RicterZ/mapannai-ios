@@ -233,8 +233,8 @@ struct MarkerScopeEditorView: View {
             VStack(alignment: .leading, spacing: 28) {
                 if let draft = notes[id] {
                     VStack(alignment: .leading, spacing: 14) {
-                        JourneyEditorHeading(title: "本次旅行标题")
-                        TextField("本次旅行显示标题（可选）", text: Binding(
+                        JourneyEditorHeading(title: "显示名称")
+                        TextField("在此行程中的名称（选填）", text: Binding(
                             get: { notes[id]?.title ?? "" },
                             set: { notes[id]?.title = $0; status = nil }
                         ))
@@ -245,7 +245,7 @@ struct MarkerScopeEditorView: View {
                         .padding(.vertical, 8)
                         .accessibilityIdentifier("trip-note-title")
                         Divider()
-                        Text("留空则显示原地点名：\(context.marker.title)")
+                        Text("留空则使用默认名称：\(context.marker.title)")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -321,14 +321,14 @@ struct MarkerScopeEditorView: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 14) {
-                        JourneyEditorHeading(title: "旅行正文")
+                        JourneyEditorHeading(title: "行程笔记")
                         Button { titleFocused = false; composerScope = id } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(NoteContent.hasContent(draft.content) ? "编辑本次正文" : "编写本次正文")
+                                    Text(NoteContent.hasContent(draft.content) ? "编辑笔记" : "编写笔记")
                                         .font(.body.weight(.medium))
                                     let excerpt = NoteContent.excerpt(draft.content)
-                                    Text(!excerpt.isEmpty ? excerpt : (NoteContent.hasContent(draft.content) ? "继续整理这次旅行的专属记录" : "记录这次旅行的预约、心得和特别安排"))
+                                    Text(!excerpt.isEmpty ? excerpt : (NoteContent.hasContent(draft.content) ? "继续整理行程笔记" : "记录预约、攻略和见闻"))
                                         .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                                 }
                                 Spacer(minLength: 8)

@@ -1210,7 +1210,7 @@ struct MarkerEditorView: View {
                 }
                 if draft.noteTripID != nil {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("本次旅行正文")
+                        Text("行程笔记")
                             .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                             .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
                         Button { fieldsFocused = false; noteEditorPresented = true } label: {
