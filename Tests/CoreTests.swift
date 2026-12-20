@@ -24,10 +24,113 @@ final class JourneySnapshotReadinessTests: XCTestCase {
             _ = try await repository.refresh(using: client)
             let store = AppStore(settings: settings, demo: false, markerRepository: repository)
             XCTAssertFalse(store.hasLoadedJourneySnapshot)
+            XCTAssertTrue(store.isInitialSnapshotLoading)
+            XCTAssertFalse(store.hasCheckedInitialCache)
             await store.connect()
             XCTAssertTrue(store.hasLoadedJourneySnapshot)
+            XCTAssertFalse(store.isInitialSnapshotLoading)
+            XCTAssertTrue(store.hasCheckedInitialCache)
             XCTAssertEqual(store.trips.count, populated ? 1 : 0)
         }
+    }
+
+    @MainActor func testUncachedColdStartFailureExitsLoadingState() async {
+        let defaults = UserDefaults.standard
+        let previousURL = defaults.object(forKey: "baseURL")
+        defaults.set("https://example.invalid", forKey: "baseURL")
+        let settings = Settings()
+        if let previousURL { defaults.set(previousURL, forKey: "baseURL") }
+        else { defaults.removeObject(forKey: "baseURL") }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = MarkerRepository(directory: directory)
+        let store = AppStore(settings: settings, demo: false, markerRepository: repository)
+        XCTAssertFalse(store.hasLoadedJourneySnapshot)
+        XCTAssertTrue(store.isInitialSnapshotLoading)
+        XCTAssertFalse(store.hasCheckedInitialCache)
+        await store.connect()
+        XCTAssertFalse(store.hasLoadedJourneySnapshot)
+        XCTAssertFalse(store.isInitialSnapshotLoading)
+        XCTAssertTrue(store.hasCheckedInitialCache)
+    }
+
+    @MainActor func testUnconfiguredAndDemoSkipInitialLoadingSkeleton() {
+        let defaults = UserDefaults.standard
+        let previousURL = defaults.object(forKey: "baseURL")
+        defaults.set("", forKey: "baseURL")
+        let unconfiguredSettings = Settings()
+        if let previousURL { defaults.set(previousURL, forKey: "baseURL") }
+        else { defaults.removeObject(forKey: "baseURL") }
+
+        let unconfiguredStore = AppStore(settings: unconfiguredSettings, demo: false)
+        XCTAssertTrue(unconfiguredStore.hasLoadedJourneySnapshot)
+        XCTAssertFalse(unconfiguredStore.isInitialSnapshotLoading)
+        XCTAssertTrue(unconfiguredStore.hasCheckedInitialCache)
+
+        let demoStore = AppStore(settings: unconfiguredSettings, demo: true)
+        XCTAssertTrue(demoStore.hasLoadedJourneySnapshot)
+        XCTAssertFalse(demoStore.isInitialSnapshotLoading)
+        XCTAssertTrue(demoStore.hasCheckedInitialCache)
+    }
+}
+
+final class JourneyGuidePreviewCacheTests: XCTestCase {
+    func testCanonicalBucketsMatchBetweenArchivePreloadAndCard() {
+        XCTAssertEqual(
+            JourneyGuidePreviewBucket.forArchiveViewport(size: CGSize(width: 402, height: 874), usesIPadArchive: false),
+            JourneyGuidePreviewBucket.forCard(size: CGSize(width: 362, height: 176))
+        )
+        XCTAssertEqual(
+            JourneyGuidePreviewBucket.forArchiveViewport(size: CGSize(width: 744, height: 1133), usesIPadArchive: true),
+            JourneyGuidePreviewBucket.forCard(size: CGSize(width: 608, height: 176))
+        )
+        XCTAssertEqual(
+            JourneyGuidePreviewBucket.forCard(size: CGSize(width: 362, height: 204)),
+            .column
+        )
+    }
+
+    func testCacheKeyInvalidatesWhenCoordinatesOrChainsChange() {
+        let content = MarkerContent(id: "m1", title: "A", iconType: .landmark, markdownContent: "")
+        let markerA = Marker(id: "m1", coordinates: Coordinate(latitude: 35.6812, longitude: 139.7671), content: content)
+        let markerAMoved = Marker(id: "m1", coordinates: Coordinate(latitude: 35.6900, longitude: 139.7671), content: content)
+        let day1 = TripDay(id: "d1", tripId: "t1", date: "2026-10-14", markerIds: ["m1"], chains: [["m1"]])
+        let day1Updated = TripDay(id: "d1", tripId: "t1", date: "2026-10-14", markerIds: ["m1"], chains: [])
+        let trip = Trip(id: "t1", name: "Tokyo", startDate: "2026-10-14", endDate: "2026-10-14", days: [day1])
+        let tripUpdated = Trip(id: "t1", name: "Tokyo", startDate: "2026-10-14", endDate: "2026-10-14", days: [day1Updated])
+
+        let key1 = JourneyGuidePreviewCache.cacheKey(trip: trip, markers: [markerA], bucket: .compact, scale: 3, dark: false)
+        let keySame = JourneyGuidePreviewCache.cacheKey(trip: trip, markers: [markerA], bucket: .compact, scale: 3, dark: false)
+        let keyMoved = JourneyGuidePreviewCache.cacheKey(trip: trip, markers: [markerAMoved], bucket: .compact, scale: 3, dark: false)
+        let keyChainChanged = JourneyGuidePreviewCache.cacheKey(trip: tripUpdated, markers: [markerA], bucket: .compact, scale: 3, dark: false)
+        let keyDark = JourneyGuidePreviewCache.cacheKey(trip: trip, markers: [markerA], bucket: .compact, scale: 3, dark: true)
+
+        XCTAssertEqual(key1, keySame)
+        XCTAssertNotEqual(key1, keyMoved)
+        XCTAssertNotEqual(key1, keyChainChanged)
+        XCTAssertNotEqual(key1, keyDark)
+    }
+
+    func testDiskCachePersistsAcrossMemoryClears() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = JourneyGuidePreviewCache(directory: directory, maxDiskFiles: 10)
+        let key = "test-trip|compact|light|2x-\(UUID().uuidString)"
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 12))
+        let sample = renderer.image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 12))
+        }
+
+        await cache.store(sample, forKey: key)
+        XCTAssertNotNil(JourneyGuidePreviewCache.memoryImage(forKey: key))
+
+        JourneyGuidePreviewCache.clearMemoryCache()
+        XCTAssertNil(JourneyGuidePreviewCache.memoryImage(forKey: key))
+
+        let restored = await cache.cachedImage(forKey: key, scale: 2)
+        XCTAssertNotNil(restored)
+        XCTAssertNotNil(JourneyGuidePreviewCache.memoryImage(forKey: key))
     }
 }
 

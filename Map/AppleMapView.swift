@@ -57,6 +57,13 @@ struct AppleMapRenderer: UIViewRepresentable {
         var compact = false
         var dashScale = 0.0
         var dashCoverage = MKMapRect.null
+        private var hasDashedRoutes = false
+        private var lastStyledCompact: Bool?
+        private var lastStyledSelection: String?
+        private var lastDayNumbers: [String: Int] = [:]
+        private var lastDraftIcon: MarkerIcon?
+        private var lastRouteDayID: String?
+        private var lastRouteCompact: Bool?
         init(_ store: AppStore) { self.store = store }
         func update(_ map: MKMapView) {
             navigationGestures.onTransformEnded = { [weak self, weak map] in
@@ -71,7 +78,8 @@ struct AppleMapRenderer: UIViewRepresentable {
             let insets = store.mapViewportInsets
             map.insetsLayoutMarginsFromSafeArea = false
             // Search focus supplies the complete panel padding in its camera command.
-            map.layoutMargins = store.searchDetailPlace != nil || store.dayMapBrowsing ? .zero : UIEdgeInsets(top: insets.top, left: insets.left, bottom: insets.bottom, right: insets.right)
+            let desiredMargins = store.searchDetailPlace != nil || store.dayMapBrowsing ? .zero : UIEdgeInsets(top: insets.top, left: insets.left, bottom: insets.bottom, right: insets.right)
+            if map.layoutMargins != desiredMargins { map.layoutMargins = desiredMargins }
             compact = isCompact(map)
             userDirection.attach(toAnnotation: { [weak map] in
                 guard let map, map.userLocation.location != nil else { return nil }
@@ -92,17 +100,42 @@ struct AppleMapRenderer: UIViewRepresentable {
                 if key == "draft" { MapInteractionFeedback.disappear(map.view(for: pin)) { [weak map] in map?.removeAnnotation(pin) } }
                 else { map.removeAnnotation(pin) }
             }
+            let dayNumbers = store.dayMapNumbers
+            let selection = store.mapHighlightedMarkerID
+            let compactChanged = lastStyledCompact != compact
+            let previousSelection = lastStyledSelection
+            let draftIcon = store.draft?.icon
+            let draftIconChanged = draftIcon != lastDraftIcon
             for (key, value) in desired {
+                let isNew = pins[key] == nil
                 let pin = pins[key] ?? Pin(key: key, coordinate: value.0, title: value.1)
-                pin.marker = value.2; pin.place = value.3
-                pin.coordinate = Pin.coordinate(value.0); pin.title = value.1
-                if pins[key] == nil { pins[key] = pin; map.addAnnotation(pin) }
-                if let view = map.view(for: pin) { style(view, pin: pin) }
+                let contentChanged: Bool
+                if let marker = value.2 {
+                    contentChanged = isNew || pin.marker != marker
+                } else if let place = value.3 {
+                    contentChanged = isNew || pin.place != place
+                } else {
+                    let target = Pin.coordinate(value.0)
+                    contentChanged = isNew || pin.coordinate.latitude != target.latitude || pin.coordinate.longitude != target.longitude || pin.title != value.1 || draftIconChanged
+                }
+                if contentChanged {
+                    pin.marker = value.2; pin.place = value.3
+                    pin.coordinate = Pin.coordinate(value.0); pin.title = value.1
+                }
+                if isNew { pins[key] = pin; map.addAnnotation(pin) }
+                let styleChanged = contentChanged || compactChanged
+                    || (value.2 != nil && (value.2?.id == selection || value.2?.id == previousSelection || lastDayNumbers[value.2!.id] != dayNumbers[value.2!.id]))
+                if styleChanged, let view = map.view(for: pin) { style(view, pin: pin, dayNumbers: dayNumbers) }
             }
-            map.pointOfInterestFilter = .includingAll
-            map.selectableMapFeatures = [.pointsOfInterest]
+            lastStyledCompact = compact
+            lastStyledSelection = selection
+            lastDayNumbers = dayNumbers
+            lastDraftIcon = draftIcon
+            var routesChanged = false
             if routes.map(RouteOverlayGeometry.init) != store.mapDisplayRoutes.map(RouteOverlayGeometry.init) {
+                routesChanged = true
                 routes = store.mapDisplayRoutes
+                hasDashedRoutes = routes.contains(where: \.isDashed)
                 map.removeOverlays(map.overlays.filter { $0 is Line })
                 dashScale = 0
                 for route in routes {
@@ -120,10 +153,14 @@ struct AppleMapRenderer: UIViewRepresentable {
                     }
                 }
             }
-            updateDashedRoutes(map)
-            for overlay in map.overlays {
-                if let line = overlay as? Line, let renderer = map.renderer(for: line) as? MKPolylineRenderer {
-                    styleRoute(renderer, line: line)
+            let dashedUpdated = updateDashedRoutes(map)
+            if routesChanged || dashedUpdated || lastRouteDayID != store.dayID || lastRouteCompact != compact {
+                lastRouteDayID = store.dayID
+                lastRouteCompact = compact
+                for overlay in map.overlays {
+                    if let line = overlay as? Line, let renderer = map.renderer(for: line) as? MKPolylineRenderer {
+                        styleRoute(renderer, line: line)
+                    }
                 }
             }
             if let command = store.camera, command.id != lastCamera {
@@ -183,19 +220,18 @@ struct AppleMapRenderer: UIViewRepresentable {
             let zoom = log2(worldMeters / (256 * metersPerPoint))
             return MapZoomPresentation.isCompact(zoom)
         }
-        func updateDashedRoutes(_ map: MKMapView) {
-            let dashed = routes.filter(\.isDashed)
-            guard !dashed.isEmpty, map.bounds.width > 0, map.bounds.height > 0 else { return }
+        @discardableResult func updateDashedRoutes(_ map: MKMapView) -> Bool {
+            guard hasDashedRoutes, map.bounds.width > 0, map.bounds.height > 0 else { return false }
             // Ground scale from camera distance, independent of the rotated viewport box.
             let metersPerPoint = max(map.camera.centerCoordinateDistance,1) * 0.8284271247461901 / map.bounds.height
             let scale = metersPerPoint * MKMapPointsPerMeterAtLatitude(map.camera.centerCoordinate.latitude)
             let visible = map.visibleMapRect
-            guard dashScale == 0 || abs(log2(scale/dashScale)) >= 0.125 || !dashCoverage.contains(visible) else { return }
+            guard dashScale == 0 || abs(log2(scale/dashScale)) >= 0.125 || !dashCoverage.contains(visible) else { return false }
             dashScale = scale
             dashCoverage = visible.insetBy(dx:-visible.size.width,dy:-visible.size.height)
             let clip = CGRect(x:dashCoverage.minX,y:dashCoverage.minY,width:dashCoverage.width,height:dashCoverage.height)
             var added: [Line] = []
-            for route in dashed {
+            for route in routes where route.isDashed {
                 let points = route.points.map { point -> CGPoint in
                     let p = MKMapPoint(Pin.coordinate(point)); return CGPoint(x:p.x,y:p.y)
                 }
@@ -212,6 +248,7 @@ struct AppleMapRenderer: UIViewRepresentable {
             let old = map.overlays.compactMap { $0 as? Line }.filter(\.isDashed)
             // Only replace dash geometry at zoom steps; solid renderer owns stroke width.
             UIView.performWithoutAnimation { map.addOverlays(added); map.removeOverlays(old) }
+            return true
         }
         func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
             navigationGestures.observe(mapView) { [weak self] in self?.store.noteMapInteraction() }
@@ -221,10 +258,16 @@ struct AppleMapRenderer: UIViewRepresentable {
             updateDashedRoutes(mapView)
         }
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-            compact = isCompact(mapView)
-            for pin in pins.values { if let view = mapView.view(for: pin) { style(view, pin: pin) } }
-            for overlay in mapView.overlays {
-                if let line = overlay as? Line, let renderer = mapView.renderer(for: line) as? MKPolylineRenderer { styleRoute(renderer, line: line) }
+            let nextCompact = isCompact(mapView)
+            if nextCompact != compact {
+                compact = nextCompact
+                lastStyledCompact = compact
+                lastRouteCompact = compact
+                let dayNumbers = store.dayMapNumbers
+                for pin in pins.values { if let view = mapView.view(for: pin) { style(view, pin: pin, dayNumbers: dayNumbers) } }
+                for overlay in mapView.overlays {
+                    if let line = overlay as? Line, let renderer = mapView.renderer(for: line) as? MKPolylineRenderer { styleRoute(renderer, line: line) }
+                }
             }
 
             let a = Self.internalCoordinate(mapView.convert(CGPoint(x: 0, y: 0), toCoordinateFrom: mapView))
@@ -235,9 +278,9 @@ struct AppleMapRenderer: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             guard let pin = annotation as? Pin else { return nil }
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: "place") ?? MKAnnotationView(annotation: pin, reuseIdentifier: "place")
-            view.annotation = pin; view.canShowCallout = false; style(view, pin: pin); return view
+            view.annotation = pin; view.canShowCallout = false; style(view, pin: pin, dayNumbers: lastDayNumbers); return view
         }
-        func style(_ view: MKAnnotationView, pin: Pin) {
+        func style(_ view: MKAnnotationView, pin: Pin, dayNumbers: [String: Int]? = nil) {
             let firstDraft = pin.key == "draft" && view.accessibilityIdentifier != "map-draft-pin"
             let firstSearch = pin.place != nil && view.accessibilityIdentifier != pin.key
             view.alpha = 1
@@ -247,7 +290,8 @@ struct AppleMapRenderer: UIViewRepresentable {
             view.accessibilityIdentifier = pin.key == "draft" ? "map-draft-pin" : pin.key
             if let marker = pin.marker {
                 let focused = store.mapHighlightedMarkerID == marker.id
-                let image = store.dayMapNumber(for: marker.id).map { MapMarkerAppearance.dayImage(number: $0, focused: focused) }
+                let number = dayNumbers != nil ? dayNumbers?[marker.id] : store.dayMapNumber(for: marker.id)
+                let image = number.map { MapMarkerAppearance.dayImage(number: $0, focused: focused) }
                     ?? MapMarkerAppearance.image(icon: marker.icon, compact: compact, selected: focused)
                 if view.image !== image {
                     let changedFocus = view.image != nil && focused

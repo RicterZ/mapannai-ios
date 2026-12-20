@@ -470,6 +470,7 @@ struct JourneyArchiveView: View {
     @State private var yearScreenTop: CGFloat = 0
     @State private var ipadArchiveActive = false
     @State private var ipadLandscapeWalletActive = false
+    @State private var archiveViewportSize = CGSize.zero
     @State private var ipadFocusedTripID: String?
     @State private var ipadStageTripID: String?
     @State private var recallScrollX: CGFloat = 0
@@ -499,8 +500,22 @@ struct JourneyArchiveView: View {
     private func coverPhoto(_ trip: Trip) -> UIImage? {
         chapterCache.snapshot(trip: trip, markers: store.markers).coverURL.flatMap { photos[$0] }
     }
+    private var guidePreviewBucket: JourneyGuidePreviewBucket {
+        JourneyGuidePreviewBucket.forArchiveViewport(size: archiveViewportSize, usesIPadArchive: ipadArchiveActive)
+    }
+    private var guidePreviewPreloadKey: String {
+        let tripPart = trips.map { JourneyGuidePreviewCache.contentSignature(trip: $0, markers: store.markers) }.joined(separator: "||")
+        let scheme = colorScheme == .dark ? "dark" : "light"
+        return "\(tripPart)|\(guidePreviewBucket.rawValue)|\(scheme)|\(Int(displayScale.rounded()))"
+    }
     private var yearGroups: [Int: JourneyArchiveYearGroup] {
         JourneyArchiveOrdering.yearGroups(trips, today: Date.now.dayString)
+    }
+    private var awaitingInitialCache: Bool {
+        trips.isEmpty && !store.hasLoadedJourneySnapshot && store.isInitialSnapshotLoading && !store.hasCheckedInitialCache
+    }
+    private var showingInitialSkeleton: Bool {
+        trips.isEmpty && !store.hasLoadedJourneySnapshot && store.isInitialSnapshotLoading && store.hasCheckedInitialCache
     }
 
     private enum ArchiveCover: Identifiable {
@@ -524,6 +539,7 @@ struct JourneyArchiveView: View {
         GeometryReader { geometry in
             archiveStage(geometry: geometry)
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { archiveViewportSize = $0 }
         .onGeometryChange(for: Bool.self) { usesIPadArchive($0.size) } action: { ipadArchiveActive = $0 }
         .onGeometryChange(for: Bool.self) { usesIPadArchive($0.size) && $0.size.width > $0.size.height && $0.size.width >= 960 } action: { landscapeWallet in
             ipadLandscapeWalletActive = landscapeWallet
@@ -557,6 +573,23 @@ struct JourneyArchiveView: View {
                 withTransaction(transaction) { photos[url] = image }
             }
             photos = photos.filter { urls.contains($0.key) }
+        }
+        .task(id: guidePreviewPreloadKey) {
+            let currentTrips = trips
+            guard !currentTrips.isEmpty else { return }
+            let currentMarkers = store.markers
+            let bucket = guidePreviewBucket
+            let scale = displayScale
+            let dark = colorScheme == .dark
+            await JourneyGuidePreviewCache.shared.preload(
+                trips: currentTrips,
+                markers: currentMarkers,
+                bucket: bucket,
+                scale: scale,
+                dark: dark
+            ) { trip in
+                (try? await store.guideRoutes(trip: trip, markers: currentMarkers)) ?? []
+            }
         }
         .onPreferenceChange(ArchiveChatFrame.self) { if expandedYear == nil, !$0.isEmpty { chatEntryFrame = $0 } }
         .onPreferenceChange(ArchiveYearLayout.self) { value in
@@ -857,7 +890,11 @@ struct JourneyArchiveView: View {
                             .accessibilityIdentifier("archive-settings")
                     }
 
-                    if trips.isEmpty {
+                    if awaitingInitialCache {
+                        Color.clear.frame(height: 1)
+                    } else if showingInitialSkeleton {
+                        ArchiveLoadingSkeleton(compact: true)
+                    } else if trips.isEmpty {
                         ipadEmptyState
                     } else {
                         VStack(spacing: 0) {
@@ -897,10 +934,12 @@ struct JourneyArchiveView: View {
                         }
                     }
 
-                    ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
-                        .id("archive-chat-entry")
-                        .padding(.top, 8)
-                    ipadSavedPlacesRail
+                    if !awaitingInitialCache && !showingInitialSkeleton {
+                        ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
+                            .id("archive-chat-entry")
+                            .padding(.top, 8)
+                        ipadSavedPlacesRail
+                    }
                 }
                 .background(ArchiveKeyboardDismissal())
                 .padding(.horizontal, 18)
@@ -942,6 +981,10 @@ struct JourneyArchiveView: View {
                     .padding(.top, 16).padding(.trailing, 20)
                     .accessibilityLabel("分享旅途")
                     .accessibilityIdentifier("journey-share-image")
+                } else if awaitingInitialCache {
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if showingInitialSkeleton {
+                    IPadLandscapeStageSkeleton()
                 } else {
                     VStack(spacing: 12) {
                         Image(systemName: "map")
@@ -1012,7 +1055,11 @@ struct JourneyArchiveView: View {
                     })
                     .opacity(openedID == nil || !transitionStarted ? 1 : 0)
 
-                if trips.isEmpty {
+                if awaitingInitialCache {
+                    Color.clear.frame(height: 1)
+                } else if showingInitialSkeleton {
+                    ArchiveLoadingSkeleton(columns: 2)
+                } else if trips.isEmpty {
                     ipadEmptyState
                     ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
                         .id("archive-chat-entry")
@@ -1310,7 +1357,12 @@ struct JourneyArchiveView: View {
                             value: proxy.frame(in: .named("journey-archive")))
                     })
                     .opacity(openedID == nil || !transitionStarted ? 1 : 0)
-                if trips.isEmpty {
+                if awaitingInitialCache {
+                    Color.clear.frame(height: 1)
+                } else if showingInitialSkeleton {
+                    ArchiveLoadingSkeleton()
+                        .transition(.opacity)
+                } else if trips.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         ZStack(alignment: .top) {
                             ForEach(0..<3) { index in
@@ -1442,17 +1494,20 @@ struct JourneyArchiveView: View {
                     .opacity(detailVisible ? 0 : 1)
                     .allowsHitTesting(openedID == nil)
                 }
-                ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
-                    .id("archive-chat-entry")
-                    .background(GeometryReader { proxy in
-                        Color.clear.preference(key: ArchiveChatFrame.self,
-                            value: proxy.frame(in: .named("journey-archive")))
-                    })
-                    .padding(.top, !independent.isEmpty ? 4 : trips.isEmpty ? 4 : 16)
-                    .opacity(detailVisible ? 0 : 1)
-                    .allowsHitTesting(openedID == nil)
+                if !awaitingInitialCache && !showingInitialSkeleton {
+                    ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
+                        .id("archive-chat-entry")
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: ArchiveChatFrame.self,
+                                value: proxy.frame(in: .named("journey-archive")))
+                        })
+                        .padding(.top, !independent.isEmpty ? 4 : trips.isEmpty ? 4 : 16)
+                        .opacity(detailVisible ? 0 : 1)
+                        .allowsHitTesting(openedID == nil)
+                }
                 Color.clear.frame(height: trips.isEmpty ? 20 : 80).accessibilityHidden(true)
             }.background(ArchiveKeyboardDismissal())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: showingInitialSkeleton)
                 .frame(minHeight: max(0, height - 44), alignment: .top)
                 .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 24).frame(maxWidth: 640).frame(maxWidth: .infinity)
         }.modifier(ArchiveDetailScrollEdges())
@@ -2171,6 +2226,169 @@ private struct JourneyArchiveCard: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ArchiveLoadingSkeleton: View {
+    var columns = 1
+    var compact = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    private var barOpacity: Double {
+        reduceMotion ? 0.65 : (pulsing ? 0.42 : 0.82)
+    }
+
+    var body: some View {
+        Group {
+            if columns > 1 {
+                HStack(alignment: .top, spacing: 20) {
+                    VStack(spacing: 0) {
+                        ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: 148, secondaryWidth: 102)
+                            .padding(.bottom, 22)
+                        ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: 120, secondaryWidth: 84, muted: true)
+                            .frame(height: 82, alignment: .top)
+                        ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: 136, secondaryWidth: 92)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
+
+                    VStack(spacing: 22) {
+                        ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: 132, secondaryWidth: 96)
+                        ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: 112, secondaryWidth: 78, muted: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: compact ? 132 : 156, secondaryWidth: compact ? 92 : 112)
+                    Capsule()
+                        .fill(Color(uiColor: .tertiaryLabel).opacity(0.45))
+                        .frame(width: 40, height: 2)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: compact ? 40 : 56)
+                    ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: compact ? 116 : 136, secondaryWidth: compact ? 76 : 94, muted: true)
+                        .frame(height: compact ? 80 : 88, alignment: .top)
+                    ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: compact ? 128 : 144, secondaryWidth: compact ? 86 : 100)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载旅途")
+        .accessibilityIdentifier("archive-loading-skeleton")
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
+    }
+}
+
+private struct ArchiveSkeletonCard: View {
+    let barOpacity: Double
+    let primaryWidth: CGFloat
+    let secondaryWidth: CGFloat
+    var muted = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let barFill = Color(uiColor: .tertiarySystemFill)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(barFill.opacity(barOpacity))
+                    .frame(width: 38, height: 38)
+                VStack(alignment: .leading, spacing: 8) {
+                    Capsule()
+                        .fill(barFill.opacity(barOpacity))
+                        .frame(width: primaryWidth, height: 18)
+                    Capsule()
+                        .fill(barFill.opacity(barOpacity * 0.78))
+                        .frame(width: secondaryWidth, height: 12)
+                }
+                .padding(.top, 2)
+                Spacer(minLength: 0)
+            }
+            Spacer(minLength: 8)
+            HStack(alignment: .center, spacing: 8) {
+                Capsule()
+                    .fill(barFill.opacity(barOpacity * 0.85))
+                    .frame(width: 58, height: 22)
+                Capsule()
+                    .fill(barFill.opacity(barOpacity * 0.65))
+                    .frame(width: 72, height: 12)
+                Spacer(minLength: 0)
+                Capsule()
+                    .fill(barFill.opacity(barOpacity * 0.55))
+                    .frame(width: 44, height: 10)
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, minHeight: 204, maxHeight: 204, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(muted ? Color(uiColor: .secondarySystemBackground) : Color(uiColor: .systemBackground))
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.08), radius: 10, y: 4)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.24 : 0.18), lineWidth: 0.75)
+        }
+    }
+}
+
+private struct IPadLandscapeStageSkeleton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    private var barOpacity: Double {
+        reduceMotion ? 0.65 : (pulsing ? 0.42 : 0.82)
+    }
+
+    var body: some View {
+        let barFill = Color(uiColor: .tertiarySystemFill)
+        VStack(alignment: .leading, spacing: 18) {
+            ArchiveSkeletonCard(barOpacity: barOpacity, primaryWidth: 180, secondaryWidth: 124)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemBackground).opacity(barOpacity))
+                .frame(height: 176)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(0..<2, id: \.self) { index in
+                    HStack(spacing: 12) {
+                        Capsule()
+                            .fill(barFill.opacity(barOpacity))
+                            .frame(width: 34, height: 22)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Capsule()
+                                .fill(barFill.opacity(barOpacity))
+                                .frame(width: index == 0 ? 150 : 128, height: 15)
+                            Capsule()
+                                .fill(barFill.opacity(barOpacity * 0.75))
+                                .frame(width: index == 0 ? 220 : 180, height: 12)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .padding(.top, 8)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 16)
+        .frame(maxWidth: 700, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载旅途")
+        .accessibilityIdentifier("archive-stage-loading-skeleton")
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
     }
 }
 

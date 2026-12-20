@@ -109,6 +109,8 @@ struct DayEditorDraft: Identifiable {
     @Published var searching = false
     @Published var loading = false
     @Published private(set) var hasLoadedJourneySnapshot = false
+    @Published private(set) var isInitialSnapshotLoading = false
+    @Published private(set) var hasCheckedInitialCache = false
     private var itineraryWriteTail: Task<Void, Never>?
     private var itineraryWriteGeneration = UUID()
     private var itineraryRollbacks: [() -> Void] = []
@@ -187,7 +189,9 @@ struct DayEditorDraft: Identifiable {
     @Published var locating = UUID()
     @Published private(set) var locationMode: LocationFollowMode = .idle
     func cycleLocationMode() { locationMode = locationMode.next; locating = UUID() }
-    func stopLocationFollowing() { locationMode = .idle }
+    func stopLocationFollowing() {
+        if locationMode != .idle { locationMode = .idle }
+    }
     @Published var mapViewportInsets: MapViewportInsets = .phone
     var bounds: SearchBounds?
     let demo: Bool
@@ -217,10 +221,15 @@ struct DayEditorDraft: Identifiable {
     var mapMarkers: [Marker] {
         markers
     }
-    func dayMapNumber(for id: String) -> Int? {
-        guard dayMapBrowsing, let day else { return nil }
-        return DayMapJourney.stops(day: day, markers: markers).firstIndex { $0.marker.id == id }.map { $0 + 1 }
+    var dayMapNumbers: [String: Int] {
+        guard dayMapBrowsing, let day else { return [:] }
+        var numbers: [String: Int] = [:]
+        for (index, stop) in DayMapJourney.stops(day: day, markers: markers).enumerated() {
+            if numbers[stop.marker.id] == nil { numbers[stop.marker.id] = index + 1 }
+        }
+        return numbers
     }
+    func dayMapNumber(for id: String) -> Int? { dayMapNumbers[id] }
     var mapDisplayRoutes: [DisplayRoute] {
         guard dayMapBrowsing, let dayID else { return displayRoutes }
         return displayRoutes.filter { $0.dayID == dayID }
@@ -234,10 +243,14 @@ struct DayEditorDraft: Identifiable {
         self.markerRepository = markerRepository
         self.settings = settings; self.demo = demo; self.servicesOverride = services; self.configurationSource = configurationSource ?? FixedMapConfigurationSource()
         hasLoadedJourneySnapshot = demo || !settings.configured
+        isInitialSnapshotLoading = !demo && settings.configured
+        hasCheckedInitialCache = demo || !settings.configured
         if demo { loadDemo() }
     }
     func connect() async {
         hasLoadedJourneySnapshot = demo || !settings.configured
+        isInitialSnapshotLoading = !demo && settings.configured
+        hasCheckedInitialCache = demo || !settings.configured
         applePOIRequest?.task.cancel(); applePOIRequest = nil; appleMapItems = [:]
         itineraryWriteGeneration = UUID(); itineraryWriteTail = nil; itineraryRollbacks = []
         pendingDayVisits = [:]; awaitingVisitIDs = []
@@ -254,13 +267,20 @@ struct DayEditorDraft: Identifiable {
         if demo { loadDemo(); rebuildRoutes(); return }
         guard settings.configured else { return }
         let revision = connectionRevision, client = api
+        defer {
+            if revision == connectionRevision {
+                hasCheckedInitialCache = true
+                isInitialSnapshotLoading = false
+            }
+        }
         if let cached = await markerRepository.cached(using: client), revision == connectionRevision {
             apply(cached)
         }
         guard revision == connectionRevision else { return }
+        hasCheckedInitialCache = true
         do { mapConfiguration = try await configurationSource.load(using: api) }
         catch { report(error); return }
-        await refresh(force: false, quietly: !markers.isEmpty)
+        await refresh(force: false, quietly: !markers.isEmpty || !trips.isEmpty)
     }
     func refresh(force: Bool = true, quietly: Bool = false) async {
         guard !demo else { rebuildRoutes(); return }
@@ -283,6 +303,8 @@ struct DayEditorDraft: Identifiable {
         if changedMarkers { markers = snapshot.markers }
         if changedTrips { trips = snapshot.trips }
         hasLoadedJourneySnapshot = true
+        hasCheckedInitialCache = true
+        isInitialSnapshotLoading = false
         if let tripID, !trips.contains(where: { $0.id == tripID }) { self.tripID = nil; dayID = nil }
         if let dayID, !(trip?.days.contains(where: { $0.id == dayID }) ?? false) { self.dayID = nil }
         if let selection = selectedMarker, let updated = markers.first(where: { $0.id == selection.id }) {
@@ -334,9 +356,9 @@ struct DayEditorDraft: Identifiable {
     }
     func noteMapInteraction() {
         startupMapInteracted = true; stopLocationFollowing()
-        if dayMapBrowsing { dayMapCameraFollowing = false }
+        if dayMapBrowsing && dayMapCameraFollowing { dayMapCameraFollowing = false }
     }
-    func noteDayMapTransform() { if dayMapBrowsing { dayMapCameraFollowing = false } }
+    func noteDayMapTransform() { if dayMapBrowsing && dayMapCameraFollowing { dayMapCameraFollowing = false } }
     func beginDayMapBrowsing(focus: Bool = true) {
         guard let day else { return }
         dayMapBrowsing = true; dayMapCameraFollowing = true

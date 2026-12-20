@@ -80,6 +80,7 @@ struct AMapNativeRenderer: UIViewRepresentable {
         var routesVisible = true
         var lastStyledCompact: Bool?
         var lastStyledSelection: String?
+        private var lastStyledDayNumbers: [String: Int] = [:]
         var pinImages: [String: UIImage] = [:]
         private var routeHitIndexes: [String: RouteSpatialIndex] = [:]
         private var mapIsMoving = false
@@ -108,7 +109,6 @@ struct AMapNativeRenderer: UIViewRepresentable {
                 guard let self, let map, self.store.locationMode == .heading, !self.navigationGestures.isInteracting, !self.mapIsMoving, Date() >= self.locationAnimationUntil, let location = map.userLocation.location else { return }
                 self.pendingLocate = true; self.focusUserLocation(map, location: location, followsHeading: true)
             }
-            updateRouteSelection(map)
             if let draft = store.draft, draft.marker == nil, !store.placeSearchPresented {
                 let point = Coordinates.gcj(draft.coordinates)
                 let pin = draftPin ?? MAPointAnnotation()
@@ -120,13 +120,14 @@ struct AMapNativeRenderer: UIViewRepresentable {
                 draftPin = nil
                 MapInteractionFeedback.disappear(map.view(for: pin)) { [weak map] in map?.removeAnnotation(pin) }
             }
+            let dayNumbers = store.dayMapNumbers
             let wanted = Set(store.mapMarkers.map(\.id))
             for id in Array(pins.keys) where !wanted.contains(id) { if let pin = pins.removeValue(forKey: id) { map.removeAnnotation(pin) } }
             for marker in store.mapMarkers {
                 if let pin = pins[marker.id] {
                     if pin.marker != marker {
                         pin.update(marker)
-                        if let view = map.view(for: pin) { style(view, pin: pin, map: map) }
+                        if let view = map.view(for: pin) { style(view, pin: pin, map: map, dayNumbers: dayNumbers) }
                     }
                 }
                 else { let pin = Pin(marker); pins[marker.id] = pin; map.addAnnotation(pin) }
@@ -143,9 +144,10 @@ struct AMapNativeRenderer: UIViewRepresentable {
                 }
                 if let pin = searchPins[place.id], let view = map.view(for: pin) { styleSearch(view, pin: pin) }
             }
-            updateOverviewGeometry(map)
-            updateZoomPresentation(map)
-            updateRoutes(map)
+            let routeSnapshot = store.mapDisplayRoutes.map(RouteOverlayGeometry.init)
+            updateOverviewGeometry(map, snapshot: routeSnapshot)
+            updateZoomPresentation(map, dayNumbers: dayNumbers)
+            updateRoutes(map, snapshot: routeSnapshot)
             updateRouteSelection(map)
             if let command = store.camera, lastCamera != command.id {
                 lastCamera = command.id
@@ -190,7 +192,7 @@ struct AMapNativeRenderer: UIViewRepresentable {
                     }
                 }
             }
-            updatePinStyles(map)
+            updatePinStyles(map, dayNumbers: dayNumbers)
             updateSearchBounds(map)
             if !mapIsMoving && !navigationGestures.isInteracting {
                 map.zoomingInPivotsAroundAnchorPoint = store.locationMode != .idle
@@ -311,8 +313,7 @@ struct AMapNativeRenderer: UIViewRepresentable {
         }
 
 
-        private func updateRoutes(_ map: MAMapView) {
-            let snapshot = store.mapDisplayRoutes.map(RouteOverlayGeometry.init)
+        private func updateRoutes(_ map: MAMapView, snapshot: [RouteOverlayGeometry]) {
             guard snapshot != desiredRoutes else { return }
             desiredRoutes = snapshot
             cancelRouteUpdates()
@@ -417,16 +418,16 @@ struct AMapNativeRenderer: UIViewRepresentable {
             view.centerOffset = CGPoint(x: 0, y: -18)
             view.zIndex = 1000
         }
-        private func markerImage(_ pin: Pin, dot: Bool, selected: Bool) -> UIImage {
-            if !dot, let number = store.dayMapNumber(for: pin.markerID) {
+        private func markerImage(_ pin: Pin, dot: Bool, selected: Bool, dayNumbers: [String: Int]? = nil) -> UIImage {
+            if !dot, let number = dayNumbers != nil ? dayNumbers?[pin.markerID] : store.dayMapNumber(for: pin.markerID) {
                 return MapMarkerAppearance.dayImage(number: number, focused: selected)
             }
             return MapMarkerAppearance.image(icon: pin.marker.icon, compact: dot, selected: selected)
         }
-        private func style(_ view: MAAnnotationView, pin: Pin, map: MAMapView) {
+        private func style(_ view: MAAnnotationView, pin: Pin, map: MAMapView, dayNumbers: [String: Int]? = nil) {
             let compact = MapZoomPresentation.isCompact(Double(map.zoomLevel))
             let selected = store.mapHighlightedMarkerID == pin.markerID
-            let image = markerImage(pin, dot: false, selected: selected)
+            let image = markerImage(pin, dot: false, selected: selected, dayNumbers: dayNumbers)
             if view.image !== image {
                 let animateFocus = view.image != nil && selected && store.dayMapBrowsing
                 view.image = image
@@ -462,8 +463,7 @@ struct AMapNativeRenderer: UIViewRepresentable {
             view.isAccessibilityElement = true; view.accessibilityLabel = pin.marker.title
             view.accessibilityIdentifier = "map-marker-\(pin.markerID)"
         }
-        private func updateOverviewGeometry(_ map: MAMapView) {
-            let snapshot = store.mapDisplayRoutes.map(RouteOverlayGeometry.init)
+        private func updateOverviewGeometry(_ map: MAMapView, snapshot: [RouteOverlayGeometry]) {
             if snapshot != overviewSnapshot {
                 map.removeOverlays(overviewLines)
                 overviewSnapshot = snapshot
@@ -479,8 +479,8 @@ struct AMapNativeRenderer: UIViewRepresentable {
                 if !routesVisible { map.addOverlays(overviewLines) }
             }
         }
-        private func updateZoomPresentation(_ map: MAMapView) {
-            updatePinStyles(map)
+        private func updateZoomPresentation(_ map: MAMapView, dayNumbers: [String: Int]? = nil) {
+            updatePinStyles(map, dayNumbers: dayNumbers)
             let visible = !MapZoomPresentation.isCompact(Double(map.zoomLevel))
             guard visible != routesVisible else { return }
             routesVisible = visible
@@ -499,15 +499,19 @@ struct AMapNativeRenderer: UIViewRepresentable {
             userDirection.refresh()
             updateZoomPresentation(mapView)
         }
-        private func updatePinStyles(_ map: MAMapView) {
+        private func updatePinStyles(_ map: MAMapView, dayNumbers: [String: Int]? = nil) {
             let compact = MapZoomPresentation.isCompact(Double(map.zoomLevel))
             let selected = store.mapHighlightedMarkerID
-            guard lastStyledCompact != compact || lastStyledSelection != selected else { return }
+            let numbersChanged = dayNumbers != nil && dayNumbers != lastStyledDayNumbers
+            guard lastStyledCompact != compact || lastStyledSelection != selected || numbersChanged else { return }
             let changedZoom = lastStyledCompact != compact
             let previous = lastStyledSelection
+            let previousNumbers = lastStyledDayNumbers
+            let resolvedNumbers = dayNumbers ?? lastStyledDayNumbers
             lastStyledCompact = compact; lastStyledSelection = selected
-            for pin in pins.values where changedZoom || pin.markerID == previous || pin.markerID == selected {
-                if let view = map.view(for: pin) { style(view, pin: pin, map: map) }
+            if let dayNumbers { lastStyledDayNumbers = dayNumbers }
+            for pin in pins.values where changedZoom || pin.markerID == previous || pin.markerID == selected || previousNumbers[pin.markerID] != resolvedNumbers[pin.markerID] {
+                if let view = map.view(for: pin) { style(view, pin: pin, map: map, dayNumbers: resolvedNumbers) }
             }
         }
         func mapView(_ mapView: MAMapView!, rendererFor overlay: MAOverlay!) -> MAOverlayRenderer! {
@@ -645,7 +649,7 @@ struct AMapNativeRenderer: UIViewRepresentable {
                 highlightRoutes(Set(store.mapDisplayRoutes.filter { $0.tripID == first.tripID && $0.dayID == first.dayID }.map(\.id)), map: mapView)
                 store.selectRoute(first)
             }
-            else { store.routeCandidates = [] }
+            else if !store.routeCandidates.isEmpty { store.routeCandidates = [] }
         }
         func mapView(_ mapView: MAMapView!, regionDidChangeAnimated animated: Bool) {
             updateZoomPresentation(mapView)
@@ -774,7 +778,7 @@ struct PreviewMap: View {
                 }
                 if candidates.count > 1 { store.offerRoutes(candidates, at: value.location) }
                 else if let route = candidates.first { store.selectRoute(route) }
-                else { store.routeCandidates = [] }
+                else if !store.routeCandidates.isEmpty { store.routeCandidates = [] }
             })
             .onLongPressGesture {
                 store.create(at: Coordinate(latitude: 31.219, longitude: 121.443))

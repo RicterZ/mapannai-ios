@@ -25,7 +25,6 @@
 		0FD13D00D5A4BD64EFB15253 /* JourneyWeatherBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A6CF522B46340965E00248 /* JourneyWeatherBackground.swift */; };
 		1090057AE077861B9DFB1180 /* MarkerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 425DF5BCBE1273228F07E613 /* MarkerViews.swift */; };
 		119B1199BEE93B99A5C3C8CE /* UserDirectionIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3899E6E36AADE57A7A5A599 /* UserDirectionIndicator.swift */; };
-		12CAC8F6D41E121A1FD2CDD4 /* LaunchMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E75AC5735995B46602313092 /* LaunchMapView.swift */; };
 		13D4D9F5DCC66A4C51FFB3A2 /* PlaceReferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98B34A1DDE8B2DEAE7787FF0 /* PlaceReferencesTests.swift */; };
 		151FFF5FCFC6E8A17EB4B5C3 /* MapInteractionFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0084520CC5A2A4CC036813D3 /* MapInteractionFeedbackTests.swift */; };
 		1813F5E4A7C7AA606B7E96E7 /* DirectedRouteMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA0B7D85FB073D7062418B8 /* DirectedRouteMoveTests.swift */; };
@@ -91,6 +90,7 @@
 		81D2A13FCBC6BA2FA6E9F026 /* JourneyDaySummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 152C7C7104728A4E3FF7DD19 /* JourneyDaySummaryTests.swift */; };
 		820E0ED4AE6E2330AA685E65 /* TripDeletionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8D50F9FB8E05601301E564 /* TripDeletionView.swift */; };
 		86EC4FE087DDA25E2998E99A /* ItineraryVisualTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4750B828078F6B6A9F965B /* ItineraryVisualTests.swift */; };
+		871F5FB96F878B92EB0520D7 /* JourneyGuidePreviewCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99DEAC245DC80D1C332D2B7 /* JourneyGuidePreviewCache.swift */; };
 		88BDD700EE8AEA131E92D93A /* JourneyCircleButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDDA121FFD3C16E1FD7287B /* JourneyCircleButtonStyle.swift */; };
 		8ACAB632ABC3011A72B69678 /* JourneySwitchingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A37628FCCBC95361BF34534F /* JourneySwitchingTests.swift */; };
 		8D220614F0AEA12467FDEF08 /* ArchiveChatEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F120DDA67261A84FB9EE3349 /* ArchiveChatEntry.swift */; };
@@ -365,7 +365,6 @@
 		E45FECFBB8C13A6617DE0148 /* NativeJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeJourneyTests.swift; sourceTree = "<group>"; };
 		E5B18AD64EC462FCAD11292F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		E638F7BC16C1CF3639093C55 /* MapZoomPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapZoomPresentation.swift; sourceTree = "<group>"; };
-		E75AC5735995B46602313092 /* LaunchMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchMapView.swift; sourceTree = "<group>"; };
 		EAC64C383639F21EED9F37FC /* SearchPaginationFooter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchPaginationFooter.swift; sourceTree = "<group>"; };
 		EB3432BE0A08F9D2F367BDED /* JourneyActionStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyActionStyle.swift; sourceTree = "<group>"; };
 		EECFC36D7A9E94D3DD010E88 /* EdgeAttachedPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeAttachedPanel.swift; sourceTree = "<group>"; };
@@ -375,6 +374,7 @@
 		F68E87F16FD306CFB5F81815 /* MapAnNaiUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MapAnNaiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F72771F1E2B151FC279B7446 /* Geometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geometry.swift; sourceTree = "<group>"; };
 		F96C9DF6A9CD060EB8FC5BF9 /* InteractionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractionTests.swift; sourceTree = "<group>"; };
+		F99DEAC245DC80D1C332D2B7 /* JourneyGuidePreviewCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyGuidePreviewCache.swift; sourceTree = "<group>"; };
 		FB8D50F9FB8E05601301E564 /* TripDeletionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripDeletionView.swift; sourceTree = "<group>"; };
 		FDB69B65CFD0B0604D5476A1 /* RouteRedrawTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteRedrawTests.swift; sourceTree = "<group>"; };
 		FDE47B8C60F714C73753A59B /* AppMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMotion.swift; sourceTree = "<group>"; };
@@ -428,7 +428,6 @@
 				5C8C9BD1EBF34357D9BDA56D /* JourneySheetBackground.swift */,
 				1EE4DC6DD0A68391E9F7832E /* JourneyViews.swift */,
 				46A6CF522B46340965E00248 /* JourneyWeatherBackground.swift */,
-				E75AC5735995B46602313092 /* LaunchMapView.swift */,
 				425DF5BCBE1273228F07E613 /* MarkerViews.swift */,
 				50DE00593E8084F5D51D56A4 /* NativeMapControls.swift */,
 				8E8BC6B0004E2261EB109B84 /* NativeSheetHeightReader.swift */,
@@ -461,6 +460,7 @@
 				9ED06A8F371A68F48D1B4F53 /* ChatMarkdown.swift */,
 				F72771F1E2B151FC279B7446 /* Geometry.swift */,
 				4B6C1DEC7E4E558F373ACEDA /* ItineraryCardLayout.swift */,
+				F99DEAC245DC80D1C332D2B7 /* JourneyGuidePreviewCache.swift */,
 				403E1E86582B3BE53341BE5A /* LocationFollowMode.swift */,
 				A4A1CC01C5D4464F321F4AD2 /* MapLayout.swift */,
 				DE1B1BE0D10CFCEBB91BDC15 /* MapServices.swift */,
@@ -819,12 +819,12 @@
 				88BDD700EE8AEA131E92D93A /* JourneyCircleButtonStyle.swift in Sources */,
 				B60D8F1CF5101C770C630B33 /* JourneyEditorPreview.swift in Sources */,
 				99C7D090AF42F439BBDF1977 /* JourneyEditorStyle.swift in Sources */,
+				871F5FB96F878B92EB0520D7 /* JourneyGuidePreviewCache.swift in Sources */,
 				D9914BAFBACFE9C7CBB8F36A /* JourneyGuideView.swift in Sources */,
 				08905A6BDEA88C339F387CEF /* JourneyShareView.swift in Sources */,
 				74A88091D9ABF6D8AA712AB9 /* JourneySheetBackground.swift in Sources */,
 				E5E82A9A2F2526B35B873E8B /* JourneyViews.swift in Sources */,
 				0FD13D00D5A4BD64EFB15253 /* JourneyWeatherBackground.swift in Sources */,
-				12CAC8F6D41E121A1FD2CDD4 /* LaunchMapView.swift in Sources */,
 				EFACC0B506FC801DFF2CFF75 /* LocationFollowMode.swift in Sources */,
 				B353F2DDCDACD295F7761889 /* MapAnNaiApp.swift in Sources */,
 				9B4190E0D353DF896837E949 /* MapInteractionFeedback.swift in Sources */,
@@ -1044,7 +1044,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 471;
+				CURRENT_PROJECT_VERSION = 474;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -1223,7 +1223,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 471;
+				CURRENT_PROJECT_VERSION = 474;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;

@@ -37,6 +37,10 @@ struct GoogleMapRenderer: UIViewRepresentable {
         let store: AppStore
         let tapArbiter = MapTapArbiter()
         var arrowZoom: Float?
+        private var lastCompact: Bool?
+        private var lastDayNumbers: [String: Int] = [:]
+        private var lastRouteDayID: String?
+        private var lastSearchPresented: Bool?
         let userDirection = UserDirectionIndicator()
         let navigationGestures = MapNavigationGestures()
         var locationAnimationUntil = Date.distantPast
@@ -89,20 +93,34 @@ struct GoogleMapRenderer: UIViewRepresentable {
                 if key == "draft" { MapInteractionFeedback.disappear(marker.iconView) { marker.map = nil } }
                 else { marker.map = nil }
             }
+            let dayNumbers = store.dayMapNumbers
+            lastDayNumbers = dayNumbers
+            let compact = MapZoomPresentation.isCompact(Double(map.camera.zoom))
+            lastCompact = compact
             for (key, value) in desired {
                 let marker = markers[key] ?? GMSMarker()
-                marker.position = Self.coordinate(value.0); marker.title = value.1; marker.userData = key
-                marker.groundAnchor = CGPoint(x: 0.5, y: key == "draft" ? 42.0/48.0 : value.2 == nil ? 54.0/64.0 : 0.5)
-                marker.zIndex = key == "draft" ? 1000 : value.2 != nil && store.mapHighlightedMarkerID == value.2?.id ? 3 : key.hasPrefix("saved/") ? 2 : 999
+                let coord = Self.coordinate(value.0)
+                if marker.position.latitude != coord.latitude || marker.position.longitude != coord.longitude {
+                    marker.position = coord
+                }
+                if marker.title != value.1 { marker.title = value.1 }
+                marker.userData = key
+                let anchor = CGPoint(x: 0.5, y: key == "draft" ? 42.0/48.0 : value.2 == nil ? 54.0/64.0 : 0.5)
+                if marker.groundAnchor != anchor { marker.groundAnchor = anchor }
+                let zIndex: Int32 = key == "draft" ? 1000 : value.2 != nil && store.mapHighlightedMarkerID == value.2?.id ? 3 : key.hasPrefix("saved/") ? 2 : 999
+                if marker.zIndex != zIndex { marker.zIndex = zIndex }
+                let desiredIcon: UIImage
                 if let saved = value.2 {
-                    marker.icon = store.dayMapNumber(for: saved.id).map { MapMarkerAppearance.dayImage(number: $0, focused: store.mapHighlightedMarkerID == saved.id) }
-                        ?? MapMarkerAppearance.image(icon: saved.icon, compact: MapZoomPresentation.isCompact(Double(map.camera.zoom)), selected: store.mapHighlightedMarkerID == saved.id)
-                } else if key == "draft" { marker.icon = MapMarkerAppearance.draftImage(icon: store.draft?.icon ?? .location) }
-                else { marker.icon = SearchPinAppearance.image(name: value.1) }
+                    desiredIcon = dayNumbers[saved.id].map { MapMarkerAppearance.dayImage(number: $0, focused: store.mapHighlightedMarkerID == saved.id) }
+                        ?? MapMarkerAppearance.image(icon: saved.icon, compact: compact, selected: store.mapHighlightedMarkerID == saved.id)
+                } else if key == "draft" { desiredIcon = MapMarkerAppearance.draftImage(icon: store.draft?.icon ?? .location) }
+                else { desiredIcon = SearchPinAppearance.image(name: value.1) }
+                if marker.icon !== desiredIcon { marker.icon = desiredIcon }
                 if key == "draft" {
                     let first = marker.iconView == nil
                     let view = (marker.iconView as? UIImageView) ?? UIImageView()
-                    view.image = marker.icon; view.bounds.size = CGSize(width: 44, height: 48)
+                    if view.image !== desiredIcon { view.image = desiredIcon }
+                    view.bounds.size = CGSize(width: 44, height: 48)
                     marker.iconView = view
                     marker.tracksViewChanges = first
                     if first {
@@ -110,10 +128,13 @@ struct GoogleMapRenderer: UIViewRepresentable {
                         DispatchQueue.main.asyncAfter(deadline: .now() + MapInteractionFeedback.duration) { [weak marker] in marker?.tracksViewChanges = false }
                     }
                 }
-                marker.map = map; markers[key] = marker
+                if marker.map !== map { marker.map = map }
+                markers[key] = marker
             }
             let snapshot = store.mapDisplayRoutes.map(RouteOverlayGeometry.init)
+            var routesChanged = false
             if snapshot != geometries {
+                routesChanged = true
                 overviewLines.forEach { $0.map = nil }
                 overviewLines = store.mapDisplayRoutes.map { route in
                     let path = GMSMutablePath()
@@ -139,33 +160,8 @@ struct GoogleMapRenderer: UIViewRepresentable {
                     line.map = map; lines[geometry.id] = line
                 }
             }
-            for line in overviewLines { line.map = MapZoomPresentation.isCompact(Double(map.camera.zoom)) ? map : nil }
-            for line in lines.values { line.isTappable = !store.placeSearchPresented; line.map = MapZoomPresentation.isCompact(Double(map.camera.zoom)) ? nil : map }
-            let selected = store.mapDisplayRoutes.filter { $0.dayID == store.dayID }
-            let selectedIDs = Set(selected.map(\.id))
-            for (id, line) in lines {
-                let dashed = geometries.first(where: { $0.id == id })?.isDashed == true
-                line.strokeWidth = RouteLineAppearance.width(selected: selectedIDs.contains(id), dashed: dashed)
-                casings[id]?.strokeWidth = RouteLineAppearance.outlineWidth(selected: selectedIDs.contains(id), dashed: dashed)
-                casings[id]?.map = line.map
-                if geometries.first(where: { $0.id == id })?.isDashed == true, let path = line.path {
-                    let unit = 2 / (256 * pow(2, Double(map.camera.zoom)))
-                    let lengths = [NSNumber(value: 8 * unit), NSNumber(value: 6 * unit)]
-                    line.spans = GMSStyleSpans(path, [GMSStrokeStyle.solidColor(line.strokeColor), GMSStrokeStyle.solidColor(.clear)], lengths, .projected)
-                    if let casing = casings[id] {
-                        casing.spans = GMSStyleSpans(path, [GMSStrokeStyle.solidColor(casing.strokeColor), GMSStrokeStyle.solidColor(.clear)], lengths, .projected)
-                    }
-                } else if selectedIDs.contains(id) && !store.placeSearchPresented {
-                    let style = GMSStrokeStyle.solidColor(line.strokeColor)
-                    style.stampStyle = GMSTextureStyle(image: RouteMotionOverlay.texture(color: nil, google: true))
-                    if let path = line.path {
-                        let unit = 2 / (256 * pow(2, Double(map.camera.zoom)))
-                        let plain = GMSStrokeStyle.solidColor(line.strokeColor)
-                        line.spans = GMSStyleSpansOffset(path, [style, plain], [NSNumber(value: 6 * unit), NSNumber(value: 84 * unit)], .projected, 48 * unit)
-                    }
-                } else { line.spans = nil }
-            }
-            map.isBuildingsEnabled = true
+            updateRoutePresentation(map, zoom: map.camera.zoom, force: routesChanged || lastRouteDayID != store.dayID || lastSearchPresented != store.placeSearchPresented)
+            if !map.isBuildingsEnabled { map.isBuildingsEnabled = true }
             if let command = store.camera, command.id != lastCamera { lastCamera = command.id; focus(map, command) }
             headingManager.stopUpdatingHeading()
             if lastLocate == nil { lastLocate = store.locating }
@@ -245,15 +241,64 @@ struct GoogleMapRenderer: UIViewRepresentable {
             store.noteMapInteraction()
             tapArbiter.scheduleRoute { [weak self] in self?.store.selectRoute(route) }
         }
+        private func updateRoutePresentation(_ map: GMSMapView, zoom: Float, force: Bool) {
+            let compact = MapZoomPresentation.isCompact(Double(zoom))
+            let compactChanged = lastCompact != compact
+            let zoomStepChanged = arrowZoom == nil || abs(zoom - arrowZoom!) >= 0.125
+            guard force || compactChanged || zoomStepChanged else { return }
+            lastCompact = compact
+            lastRouteDayID = store.dayID
+            lastSearchPresented = store.placeSearchPresented
+            arrowZoom = zoom
+            if compactChanged {
+                for saved in store.mapMarkers {
+                    guard let marker = markers["saved/" + saved.id] else { continue }
+                    let desiredIcon = lastDayNumbers[saved.id].map { MapMarkerAppearance.dayImage(number: $0, focused: store.mapHighlightedMarkerID == saved.id) }
+                        ?? MapMarkerAppearance.image(icon: saved.icon, compact: compact, selected: store.mapHighlightedMarkerID == saved.id)
+                    if marker.icon !== desiredIcon { marker.icon = desiredIcon }
+                }
+            }
+            for line in overviewLines {
+                let targetMap: GMSMapView? = compact ? map : nil
+                if line.map !== targetMap { line.map = targetMap }
+            }
+            let selectedIDs = Set(store.mapDisplayRoutes.filter { $0.dayID == store.dayID }.map(\.id))
+            let dashedByID = Dictionary(uniqueKeysWithValues: geometries.map { ($0.id, $0.isDashed) })
+            let unit = 2 / (256 * pow(2, Double(zoom)))
+            for (id, line) in lines {
+                let targetMap: GMSMapView? = compact ? nil : map
+                if line.map !== targetMap { line.map = targetMap }
+                line.isTappable = !store.placeSearchPresented
+                let dashed = dashedByID[id] == true
+                line.strokeWidth = RouteLineAppearance.width(selected: selectedIDs.contains(id), dashed: dashed)
+                if let casing = casings[id] {
+                    casing.strokeWidth = RouteLineAppearance.outlineWidth(selected: selectedIDs.contains(id), dashed: dashed)
+                    if casing.map !== targetMap { casing.map = targetMap }
+                }
+                guard !compact else { continue }
+                if dashed, let path = line.path {
+                    let lengths = [NSNumber(value: 8 * unit), NSNumber(value: 6 * unit)]
+                    line.spans = GMSStyleSpans(path, [GMSStrokeStyle.solidColor(line.strokeColor), GMSStrokeStyle.solidColor(.clear)], lengths, .projected)
+                    if let casing = casings[id] {
+                        casing.spans = GMSStyleSpans(path, [GMSStrokeStyle.solidColor(casing.strokeColor), GMSStrokeStyle.solidColor(.clear)], lengths, .projected)
+                    }
+                } else if selectedIDs.contains(id) && !store.placeSearchPresented, let path = line.path {
+                    let style = GMSStrokeStyle.solidColor(line.strokeColor)
+                    style.stampStyle = GMSTextureStyle(image: RouteMotionOverlay.texture(color: nil, google: true))
+                    let plain = GMSStrokeStyle.solidColor(line.strokeColor)
+                    line.spans = GMSStyleSpansOffset(path, [style, plain], [NSNumber(value: 6 * unit), NSNumber(value: 84 * unit)], .projected, 48 * unit)
+                } else if line.spans != nil { line.spans = nil }
+            }
+        }
         func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
             if gesture { navigationGestures.observe(mapView) { [weak self] in self?.store.noteMapInteraction() } }
         }
         func mapView(_ mapView: GMSMapView, didChange position: GMSCameraPosition) {
             userDirection.refresh()
-            if arrowZoom != position.zoom { arrowZoom = position.zoom; update(mapView) }
+            updateRoutePresentation(mapView, zoom: position.zoom, force: false)
         }
         func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
-            update(mapView)
+            updateRoutePresentation(mapView, zoom: position.zoom, force: false)
             let region = mapView.projection.visibleRegion()
             let points = [region.farLeft, region.farRight, region.nearLeft, region.nearRight]
             store.bounds = SearchBounds(west: points.map(\.longitude).min()!, south: points.map(\.latitude).min()!, east: points.map(\.longitude).max()!, north: points.map(\.latitude).max()!)

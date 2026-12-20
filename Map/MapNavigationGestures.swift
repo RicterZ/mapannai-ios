@@ -4,6 +4,8 @@ import UIKit
 /// A two-finger gesture remains a zoom/rotation until every recognizer ends.
 @MainActor final class MapNavigationGestures: NSObject {
     private let recognizers = NSHashTable<UIGestureRecognizer>.weakObjects()
+    private weak var observedView: UIView?
+    private var hasCollectedGestures = false
     private var policy = LocationGesturePolicy()
     var onTransformEnded: (() -> Void)?
     var onTransformInteraction: (() -> Void)?
@@ -13,8 +15,13 @@ import UIKit
 
     func observe(_ view: UIView, onPan: @escaping () -> Void) {
         self.onPan = onPan
+        if observedView !== view {
+            observedView = view
+            hasCollectedGestures = false
+        }
+        guard !hasCollectedGestures else { return }
         collect(view)
-        classify()
+        hasCollectedGestures = recognizers.allObjects.contains { $0 is UIPanGestureRecognizer }
     }
     private func collect(_ view: UIView) {
         for recognizer in view.gestureRecognizers ?? [] where recognizer is UIPanGestureRecognizer || recognizer is UIPinchGestureRecognizer || recognizer is UIRotationGestureRecognizer {
