@@ -69,8 +69,11 @@ struct HomeView: View {
                 initialDayPanelReady = false
                 visibleDayPanelHeight = 0
                 store.select(trip: trip, day: day)
-                setJourneyDetent(day == nil ? .compact : .full)
-                if day != nil { store.beginDayMapBrowsing() }
+                setJourneyDetent(day == nil ? .compact : .half)
+                if day != nil {
+                    store.beginDayMapBrowsing()
+                    needsInitialDayFit = true
+                }
                 nativeJourneyPresented = true
                 mapEntered = true
             }
