@@ -7,6 +7,7 @@ struct JourneyGuideView: View {
     let trip: Trip
     let markers: [Marker]
     var initialDayID: String? = nil
+    var dismissesOnSelectDay = true
     var onSelectDay: ((TripDay) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -16,11 +17,12 @@ struct JourneyGuideView: View {
     @State private var selectedDayID: String?
     @State private var error: String?
     @State private var selectedMarker: Marker?
-    init(store: AppStore, trip: Trip, markers: [Marker], initialDayID: String? = nil, onSelectDay: ((TripDay) -> Void)? = nil) {
+    init(store: AppStore, trip: Trip, markers: [Marker], initialDayID: String? = nil, dismissesOnSelectDay: Bool = true, onSelectDay: ((TripDay) -> Void)? = nil) {
         self.store = store
         self.trip = trip
         self.markers = markers
         self.initialDayID = initialDayID
+        self.dismissesOnSelectDay = dismissesOnSelectDay
         self.onSelectDay = onSelectDay
         _selectedDayID = State(initialValue: initialDayID)
     }
@@ -122,7 +124,9 @@ struct JourneyGuideView: View {
 
     private func openDayDetail(_ day: TripDay, action: @escaping (TripDay) -> Void) {
         action(day)
-        dismiss()
+        if dismissesOnSelectDay {
+            dismiss()
+        }
     }
 
     @ViewBuilder
@@ -147,9 +151,8 @@ struct JourneyGuideView: View {
                         Circle()
                             .fill(accent)
                             .frame(width: 7, height: 7)
-                        Text(days.count == 1 ? "当日行程" : "第\(target.index + 1)天行程")
+                        Text("查看详情")
                             .font(.footnote.weight(.semibold))
-                            .monospacedDigit()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
@@ -162,7 +165,7 @@ struct JourneyGuideView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(days.count == 1 ? "进入当日行程详情" : "进入第\(target.index + 1)天日详情")
+                .accessibilityLabel(days.count == 1 ? "查看当日详情" : "查看第\(target.index + 1)天详情")
                 .accessibilityIdentifier("guide-open-day-detail")
             } else {
                 Menu {
@@ -181,7 +184,7 @@ struct JourneyGuideView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "list.bullet")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("每日行程")
+                        Text("查看详情")
                             .font(.footnote.weight(.semibold))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
@@ -195,7 +198,7 @@ struct JourneyGuideView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("选择日期进入日详情")
+                .accessibilityLabel("选择日期查看详情")
                 .accessibilityIdentifier("guide-day-menu")
             }
         }
@@ -356,19 +359,7 @@ struct JourneyGuideMapCard: View {
             JourneyGuidePreviewMap(store: store, trip: trip, markers: markers, height: height)
                 .allowsHitTesting(false)
             VStack {
-                HStack(spacing: 8) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "map")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(trip.days.count > 1 ? "全程导览 · \(trip.days.count)天" : "全程导览")
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5) }
+                HStack {
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 11, weight: .semibold))

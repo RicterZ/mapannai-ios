@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var editorPreviewPresented = false
     @State private var noteComposerPreview = false
     @State private var mapEntered = ProcessInfo.processInfo.arguments.contains("--demo") && !ProcessInfo.processInfo.arguments.contains("--archive-preview")
+    @State private var guideTrip: Trip?
+    @State private var guideHandoffAnimating = false
     @State private var initialDayPanelReady = false
     @State private var archivePath: [JourneyDestination] = []
     @State private var creatingTrip = false
@@ -49,7 +51,14 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack(path: $archivePath) {
-            JourneyArchiveView(store: store, planner: aiPlanner, path: $archivePath, mapVisible: mapEntered, onOpenSettings: { showSettings = true }) { trip, day in
+            JourneyArchiveView(store: store, planner: aiPlanner, path: $archivePath, mapVisible: mapEntered, onOpenSettings: { showSettings = true }, onOpenGuide: { trip in
+                guideTrip = trip
+                guideHandoffAnimating = false
+                nativeJourneyPresented = false
+                mapEntered = true
+            }) { trip, day in
+                guideTrip = nil
+                guideHandoffAnimating = false
                 initialDayPanelReady = false
                 visibleDayPanelHeight = 0
                 store.select(trip: trip, day: day)
@@ -60,12 +69,39 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showSettings) { SettingsView(settings: settings, store: store, aiPlanner: aiPlanner) }
             .fullScreenCover(isPresented: $mapEntered) {
-                mapWorkspace.toolbar(.hidden, for: .navigationBar)
+                ZStack {
+                    if guideTrip == nil || guideHandoffAnimating {
+                        mapWorkspace.toolbar(.hidden, for: .navigationBar)
+                    }
+                    if let trip = guideTrip {
+                        JourneyGuideView(store: store, trip: trip, markers: store.markers, dismissesOnSelectDay: false) { day in
+                            initialDayPanelReady = false
+                            visibleDayPanelHeight = 0
+                            store.select(trip: trip, day: day)
+                            sheetDetent = .full
+                            store.beginDayMapBrowsing()
+                            guideHandoffAnimating = true
+                            nativeJourneyPresented = true
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+                                guideTrip = nil
+                            }
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(320))
+                                guideHandoffAnimating = false
+                            }
+                        }
+                        .transition(.opacity)
+                        .zIndex(2)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: guideTrip?.id)
             }
         }.tint(Color(uiColor: .label))
         .onChange(of: mapEntered) { _, entered in
             guard !entered else { return }
             // A dismissed map must not retain a detail selection for the next day entry.
+            guideTrip = nil
+            guideHandoffAnimating = false
             store.selectedMarker = nil
             setMarkerConfirmationHeight(nil)
             restoreJourneyAfterMarker()
@@ -157,7 +193,7 @@ struct HomeView: View {
             }
                 .edgeAttachedPanel(isPresented: Binding(get: { !sidebar && (nativeJourneyPresented || store.placeSearchPresented) && (store.selectedMarker == nil || store.dayMapBrowsing || store.placeSearchPresented) && !(store.dayMapBrowsing && mapEditorActive) }, set: { if !store.placeSearchPresented { nativeJourneyPresented = $0 } }), detent: Binding(get: { store.placeSearchPresented ? searchDetent : sheetDetent }, set: { if store.placeSearchPresented { searchDetent = store.draft != nil && $0 == .compact ? .half : $0 } else { sheetDetent = $0 } }),
                     compactHeight: store.placeSearchPresented ? (store.searchDetailPlace != nil || store.draft != nil ? nil : 80 + geometry.safeAreaInsets.bottom) : store.dayMapBrowsing ? DayMapPresentation.contentHeight + max(0, geometry.safeAreaInsets.bottom - 16) : compactJourneyHeight,
-                    canDismiss: false, backgroundColor: store.placeSearchPresented || store.dayMapBrowsing ? .systemBackground : .systemGroupedBackground, animatesPresentation: !store.dayMapBrowsing || initialDayPanelReady, topContentInset: store.placeSearchPresented ? 24 : store.dayMapBrowsing ? 14 : 24, fullTopInset: store.placeSearchPresented || store.dayMapBrowsing ? 64 : 8, onHeightChange: { height in if store.dayMapBrowsing && !store.placeSearchPresented { visibleDayPanelHeight = height; initialDayPanelReady = true } }, onMotionChange: { journeyPanelMoving = $0 }, onDismiss: { if mapEditorActive && store.draft != nil { mapDraftReady = true }; if !store.placeSearchPresented { nativeJourneyPresented = true } }) {
+                    canDismiss: false, backgroundColor: store.placeSearchPresented || store.dayMapBrowsing ? .systemBackground : .systemGroupedBackground, animatesPresentation: !store.dayMapBrowsing || initialDayPanelReady || guideHandoffAnimating, topContentInset: store.placeSearchPresented ? 24 : store.dayMapBrowsing ? 14 : 24, fullTopInset: store.placeSearchPresented || store.dayMapBrowsing ? 64 : 8, onHeightChange: { height in if store.dayMapBrowsing && !store.placeSearchPresented { visibleDayPanelHeight = height; initialDayPanelReady = true } }, onMotionChange: { journeyPanelMoving = $0 }, onDismiss: { if mapEditorActive && store.draft != nil { mapDraftReady = true }; if !store.placeSearchPresented { nativeJourneyPresented = true } }) {
                     ZStack {
                       Group {
                     if store.dayMapBrowsing {
@@ -241,7 +277,7 @@ struct HomeView: View {
                 .overlay(alignment: .bottom) {
                     // Present the initial day in the cover's own first frame. UIKit adopts it
                     // once its custom presentation is laid out, without exposing the map alone.
-                    if !sidebar, store.dayMapBrowsing, sheetDetent == .full, !initialDayPanelReady,
+                    if !sidebar, store.dayMapBrowsing, sheetDetent == .full, !initialDayPanelReady, !guideHandoffAnimating,
                        let trip = store.trip, let day = store.day {
                         NavigationStack {
                             DayDetailPage(store: store, trip: trip, day: day, showsNavigation: false,

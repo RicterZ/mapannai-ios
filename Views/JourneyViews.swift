@@ -441,6 +441,7 @@ struct JourneyArchiveView: View {
     @Binding var path: [JourneyDestination]
     let mapVisible: Bool
     var onOpenSettings: () -> Void
+    var onOpenGuide: ((Trip) -> Void)? = nil
     var onSelect: (Trip, TripDay?) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -717,7 +718,9 @@ struct JourneyArchiveView: View {
                     initialDayID: initialDayID,
                     initialDayScrollReady: cardInList && !closing,
                     archivePhoto: coverPhoto(trip) ?? transferCards.first { $0.id == trip.id }?.photo,
-                    onOpenGuide: { activeCover = .guide(trip) },
+                    onOpenGuide: {
+                        if let onOpenGuide { onOpenGuide(trip) } else { activeCover = .guide(trip) }
+                    },
                     onArchiveHeaderFrame: {
                         let origin = geometry.frame(in: .global).origin
                         headerGeometry.frame = $0.offsetBy(dx: -origin.x, dy: -origin.y)
@@ -979,7 +982,9 @@ struct JourneyArchiveView: View {
                         landscapeLayout: false, archiveColorIndex: focused.index, archiveNumber: number(for: focused.trip),
                         archiveHeaderVisible: true, archiveContentVisible: true,
                         archivePhoto: coverPhoto(focused.trip),
-                        onOpenGuide: { activeCover = .guide(focused.trip) })
+                        onOpenGuide: {
+                            if let onOpenGuide { onOpenGuide(focused.trip) } else { activeCover = .guide(focused.trip) }
+                        })
                         .id(focused.trip.id)
                         .listStyle(.insetGrouped)
                         .contentMargins(.top, 16, for: .scrollContent)
