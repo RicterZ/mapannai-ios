@@ -97,10 +97,11 @@ struct DayDetailPage: View {
                     VStack(spacing: 0) {
                         DayContentsView(store: store, day: date, cachedDistances: cachedDistances, showsDaySummary: true, showsEditingAction: false, showsEditingDone: false, editingPlaces: $editingPlaces)
                             .listStyle(.plain).scrollContentBackground(.hidden)
-                            .ignoresSafeArea(.container, edges: .bottom)
+                            .contentMargins(.bottom, 36, for: .scrollContent)
                             .background(Color(uiColor: .systemBackground))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .bottom)
                     .clipped()
                     .accessibilityIdentifier("day-detail-page-" + date.id)
                     .accessibilityHidden(date.id != day.id)
@@ -109,6 +110,20 @@ struct DayDetailPage: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(.container, edges: .bottom)
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    colors: [
+                        Color(uiColor: .systemBackground).opacity(0),
+                        Color(uiColor: .systemBackground).opacity(0.82),
+                        Color(uiColor: .systemBackground)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 36)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            }
             .sheet(item: $newChainRequest) { ChainEditorView(store: store, request: $0) }
             .fullScreenCover(isPresented: $showingGuide) {
                 JourneyGuideView(store: store, trip: trip, markers: store.markers) { target in
