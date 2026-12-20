@@ -109,19 +109,6 @@ struct DayDetailPage: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(.all, edges: .bottom)
-            .overlay(alignment: .bottom) {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color(uiColor: .systemBackground).opacity(0), location: 0),
-                        .init(color: Color(uiColor: .systemBackground).opacity(0.75), location: 0.55),
-                        .init(color: Color(uiColor: .systemBackground), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 44)
-                .allowsHitTesting(false)
-            }
             .sheet(item: $newChainRequest) { ChainEditorView(store: store, request: $0) }
             .fullScreenCover(isPresented: $showingGuide) {
                 JourneyGuideView(store: store, trip: trip, markers: store.markers) { target in
