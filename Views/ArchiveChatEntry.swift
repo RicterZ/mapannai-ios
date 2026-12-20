@@ -10,6 +10,7 @@ struct ArchiveChatEntry: View {
     @State private var historyPresented = false
     @State private var resumeAfterHistory = false
     @FocusState private var inputFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title3) private var headingSize = 19
     @ScaledMetric(relativeTo: .body) private var inputHeight = 44
     private var configurationReady: Bool { (try? planner.configuration.validated()) != nil }
@@ -85,6 +86,7 @@ struct ArchiveChatEntry: View {
                     .allowsHitTesting(false)
             }
             .id("archive-chat-input-area")
+            Spacer(minLength: 0)
             if let recent = planner.busy ? planner.conversation : planner.conversations.first {
                 VStack(alignment: .leading, spacing: 8) {
                     Divider()
@@ -104,7 +106,7 @@ struct ArchiveChatEntry: View {
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 2)
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("archive-chat-recent")
                 }
@@ -112,6 +114,7 @@ struct ArchiveChatEntry: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
+        .frame(height: typeSize.isAccessibilitySize ? nil : 204)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 26, style: .continuous)

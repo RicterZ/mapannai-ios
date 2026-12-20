@@ -956,15 +956,18 @@ struct JourneyArchiveView: View {
                     }
 
                     if !awaitingInitialCache && !showingInitialSkeleton {
-                        if !trips.isEmpty {
-                            Capsule().fill(Color(uiColor: .tertiaryLabel))
-                                .frame(width: 38, height: 2)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .accessibilityHidden(true)
+                        VStack(spacing: 0) {
+                            if !trips.isEmpty {
+                                Capsule().fill(Color(uiColor: .tertiaryLabel))
+                                    .frame(width: 38, height: 2)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 20)
+                                    .accessibilityHidden(true)
+                            }
+                            ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
+                                .id("archive-chat-entry")
                         }
-                        ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
-                            .id("archive-chat-entry")
+                        .padding(.top, !trips.isEmpty ? -20 : 0)
                         ipadSavedPlacesRail
                     }
                 }
@@ -1524,22 +1527,24 @@ struct JourneyArchiveView: View {
                     .allowsHitTesting(openedID == nil)
                 }
                 if !awaitingInitialCache && !showingInitialSkeleton {
-                    if !trips.isEmpty || !independent.isEmpty {
-                        Capsule().fill(Color(uiColor: .tertiaryLabel))
-                            .frame(width: 40, height: 2).frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .allowsHitTesting(false).accessibilityHidden(true)
+                    VStack(spacing: 0) {
+                        if !trips.isEmpty || !independent.isEmpty {
+                            Capsule().fill(Color(uiColor: .tertiaryLabel))
+                                .frame(width: 40, height: 2).frame(maxWidth: .infinity)
+                                .frame(height: 56)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                                .opacity(detailVisible ? 0 : 1)
+                        }
+                        ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
+                            .id("archive-chat-entry")
+                            .background(GeometryReader { proxy in
+                                Color.clear.preference(key: ArchiveChatFrame.self,
+                                    value: proxy.frame(in: .named("journey-archive")))
+                            })
                             .opacity(detailVisible ? 0 : 1)
+                            .allowsHitTesting(openedID == nil)
                     }
-                    ArchiveChatEntry(planner: planner, store: store, mapVisible: mapVisible)
-                        .id("archive-chat-entry")
-                        .background(GeometryReader { proxy in
-                            Color.clear.preference(key: ArchiveChatFrame.self,
-                                value: proxy.frame(in: .named("journey-archive")))
-                        })
-                        .padding(.top, (!trips.isEmpty || !independent.isEmpty) ? 0 : 4)
-                        .opacity(detailVisible ? 0 : 1)
-                        .allowsHitTesting(openedID == nil)
+                    .padding(.top, (!trips.isEmpty || !independent.isEmpty) ? -24 : 4)
                 }
                 Color.clear.frame(height: trips.isEmpty ? 20 : 80).accessibilityHidden(true)
             }.background(ArchiveKeyboardDismissal())
